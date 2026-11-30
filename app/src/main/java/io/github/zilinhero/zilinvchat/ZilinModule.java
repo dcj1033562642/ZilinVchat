@@ -1,0 +1,1114 @@
+package io.github.zilinhero.zilinvchat;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.content.Context;
+import android.os.Bundle;
+import android.os.PersistableBundle;
+import android.os.SystemClock;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.util.Log;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewParent;
+import android.view.ViewTreeObserver;
+import android.widget.TextView;
+import android.widget.ListView;
+import android.widget.PopupWindow;
+import android.widget.LinearLayout;
+import android.widget.Toast;
+import android.view.Gravity;
+
+import java.lang.reflect.Method;
+import java.util.Collections;
+import java.util.Set;
+import java.util.WeakHashMap;
+import java.util.Map;
+import java.util.Iterator;
+
+import io.github.libxposed.api.XposedModule;
+
+/** Stable release for WeChat 8.0.79 (3183); production hooks only. */
+public final class ZilinModule extends XposedModule {
+    private static final String TAG = "ZilinVchat";
+    private static final String WECHAT = "com.tencent.mm";
+    private static final int SCAN_BUDGET = 2500;
+    private static final long POLL_MS = 1200;
+    private static final int COLLAPSED_HEIGHT_PX = 1;
+    /** Weak keys avoid keeping recycled list item views alive. UI-thread access only. */
+    private static final Map<View, OriginalRowState> collapsedRows = new WeakHashMap<>();
+
+    private static final class OriginalRowState {
+        final int layoutHeight;
+        final int minimumHeight;
+        final int visibility;
+        final int featureIndex;
+        OriginalRowState(View row, ViewGroup.LayoutParams lp, int featureIndex) {
+            this.featureIndex = featureIndex;
+            layoutHeight = lp.height;
+            minimumHeight = row.getMinimumHeight();
+            visibility = row.getVisibility();
+        }
+    }
+    private final Set<View> observed = Collections.newSetFromMap(new WeakHashMap<>());
+    private SharedPreferences remotePreferences;
+    private final OriginalImageHook originalImageHook = new OriginalImageHook();
+    private volatile boolean[] enabledFeatures = HideSettings.DEFAULTS.clone();
+
+    @Override public void onModuleLoaded(ModuleLoadedParam param) {
+        Log.i(TAG, "ZilinVchat v1.0.0: module loaded");
+        try {
+            remotePreferences = getRemotePreferences(HideSettings.REMOTE_GROUP);
+            Log.i(TAG, "REMOTE_PREFS_OPEN_OK");
+        } catch (Throwable error) {
+            Log.e(TAG, "REMOTE_PREFS_OPEN_FAILED default:card_only", error);
+        }
+    }
+
+    @Override public void onPackageReady(PackageReadyParam param) {
+        try {
+            if (remotePreferences == null) {
+                try {
+                    remotePreferences = getRemotePreferences(HideSettings.REMOTE_GROUP);
+                    Log.i(TAG, "REMOTE_PREFS_RETRY_OK");
+                } catch (Throwable t) { Log.w(TAG, "REMOTE_PREFS_RETRY_FAILED", t); }
+            }
+            boolean[] config = HideSettings.DEFAULTS.clone();
+            for (int i = 0; i < config.length; i++) {
+                try { config[i] = HideSettings.enabled(remotePreferences, i); }
+                catch (Throwable t) { Log.w(TAG, "REMOTE_PREFS_READ_FAILED " + HideSettings.KEYS[i], t); }
+            }
+            enabledFeatures = config;
+            Log.i(TAG, "ENTRY_HIDE_CONFIG meMoments=" + config[0] + " works=" + config[1]
+                    + " stickers=" + config[2] + " cards=" + config[3]);
+            boolean anyEnabled = false;
+            for (boolean b : config) anyEnabled |= b;
+            final boolean hideAny = anyEnabled;
+            boolean showWxid = WxidSettings.DEFAULT;
+            try { showWxid = WxidSettings.enabled(remotePreferences); }
+            catch (Throwable t) { Log.w(TAG, "WXID_SETTINGS_READ_FAILED", t); }
+            final boolean wxidEnabled = showWxid;
+            Log.i(TAG, "WXID_CONFIG enabled=" + wxidEnabled);
+            boolean originalEnabled = OriginalImageSettings.DEFAULT;
+            try { originalEnabled = OriginalImageSettings.enabled(remotePreferences); }
+            catch (Throwable t) { Log.w(TAG, "ORIGINAL_SETTINGS_READ_FAILED", t); }
+            final boolean originalImageEnabled = originalEnabled;
+            Log.i(TAG, "ORIGINAL_CONFIG enabled=" + originalImageEnabled);
+            boolean galleryEnabled = GalleryLimitSettings.DEFAULT;
+            try { galleryEnabled = GalleryLimitSettings.enabled(remotePreferences); }
+            catch (Throwable t) { Log.w(TAG, "GALLERY_LIMIT_CONFIG_READ_FAILED", t); }
+            final boolean galleryLimitEnabled = galleryEnabled;
+            Log.i(TAG, "GALLERY_LIMIT_CONFIG enabled=" + galleryLimitEnabled
+                    + " targetCap=" + GalleryLimitSettings.TARGET_CAP);
+            boolean floatingEnabled = FloatingNavSettings.DEFAULT;
+            try { floatingEnabled = FloatingNavSettings.enabled(remotePreferences); }
+            catch (Throwable t) { Log.w(TAG, "NAV_SETTINGS_READ_FAILED", t); }
+            final boolean floatingNavEnabled = floatingEnabled;
+            int navScalePercent = FloatingNavSettings.DEFAULT_SCALE_PERCENT;
+            int navAlphaPercent = FloatingNavSettings.DEFAULT_ALPHA_PERCENT;
+            try {
+                navScalePercent = FloatingNavSettings.scalePercent(remotePreferences);
+                navAlphaPercent = FloatingNavSettings.alphaPercent(remotePreferences);
+            } catch (Throwable t) { Log.w(TAG, "NAV_APPEARANCE_CONFIG_READ_FAILED", t); }
+            final int floatingScalePercent = navScalePercent;
+            final int floatingAlphaPercent = navAlphaPercent;
+            Log.i(TAG, "NAV_CONFIG enabled=" + floatingNavEnabled
+                    + " scalePercent=" + floatingScalePercent
+                    + " alphaPercent=" + floatingAlphaPercent);
+            boolean readAllProbeEnabled = false;
+            try { readAllProbeEnabled = ReadAllSettings.enabled(remotePreferences); }
+            catch (Throwable t) { Log.w(TAG, "READ_ALL_CONFIG_READ_FAILED", t); }
+            final boolean readAllEnabled = readAllProbeEnabled;
+            int readAlphaPercent = ReadAllSettings.DEFAULT_ALPHA_PERCENT;
+            int readScalePercent = ReadAllSettings.DEFAULT_SCALE_PERCENT;
+            int readRightDp = ReadAllSettings.DEFAULT_RIGHT_DP;
+            int readBottomDp = ReadAllSettings.DEFAULT_BOTTOM_DP;
+            try {
+                readAlphaPercent = ReadAllSettings.alphaPercent(remotePreferences);
+                readScalePercent = ReadAllSettings.scalePercent(remotePreferences);
+                readRightDp = ReadAllSettings.rightDp(remotePreferences);
+                readBottomDp = ReadAllSettings.bottomDp(remotePreferences);
+            } catch (Throwable t) { Log.w(TAG, "READ_ALL_APPEARANCE_CONFIG_READ_FAILED", t); }
+            final int readAlpha = readAlphaPercent;
+            final int readScale = readScalePercent;
+            final int readRight = readRightDp;
+            final int readBottom = readBottomDp;
+            Log.i(TAG, "READ_ALL_CONFIG enabled=" + readAllEnabled + " directClick=true"
+                    + " alphaPercent=" + readAlpha + " scalePercent=" + readScale
+                    + " rightDp=" + readRight + " bottomDp=" + readBottom);
+            boolean voiceForwardEnabled = false;
+            try { voiceForwardEnabled = VoiceForwardSettings.enabled(remotePreferences); }
+            catch (Throwable t) { Log.w(TAG, "VOICE_FORWARD_CONFIG_READ_FAILED", t); }
+            Log.i(TAG, "VOICE_FORWARD_CONFIG enabled=" + voiceForwardEnabled);
+            boolean durationSpoofEnabled = false;
+            int durationSpoofSeconds = VoiceDurationSpoofSettings.DEFAULT_SECONDS;
+            try {
+                durationSpoofEnabled = VoiceDurationSpoofSettings.enabled(remotePreferences);
+                durationSpoofSeconds = VoiceDurationSpoofSettings.seconds(remotePreferences);
+            } catch (Throwable t) { Log.w(TAG,"VOICE_DURATION_CONFIG_READ_FAILED kind="+t.getClass().getSimpleName()); }
+            Log.i(TAG,"VOICE_DURATION_CONFIG enabled="+durationSpoofEnabled+" seconds="+durationSpoofSeconds);
+            if (durationSpoofEnabled || voiceForwardEnabled)
+                installVoiceDurationSpoofHooks(param.getClassLoader(),durationSpoofEnabled ? durationSpoofSeconds : 0);
+            boolean typingEnabled = false;
+            try { typingEnabled = TypingStatusSettings.enabled(remotePreferences); }
+            catch(Throwable t) { Log.w(TAG,"TYPING_BLOCK_CONFIG_READ_FAILED kind="+t.getClass().getSimpleName()); }
+            Log.i(TAG,"TYPING_BLOCK_CONFIG enabled="+typingEnabled+" optIn=true");
+            final boolean typingBlockEnabled=typingEnabled;
+            boolean recallEnabled=false;
+            try {recallEnabled=AntiRevokeSettings.enabled(remotePreferences);}
+            catch(Throwable t) {Log.w(TAG,"ANTI_REVOKE_CONFIG_READ_FAILED kind="+t.getClass().getSimpleName());}
+            Log.i(TAG,"ANTI_REVOKE_CONFIG enabled="+recallEnabled+" optIn=true");
+            final boolean antiRevokeEnabled=recallEnabled;
+            boolean noticeEnabled=false;
+            try {noticeEnabled=AntiRevokeNoticeSettings.enabled(remotePreferences);}
+            catch(Throwable t) {Log.w(TAG,"ANTI_REVOKE_NOTICE_CONFIG_READ_FAILED kind="+t.getClass().getSimpleName());}
+            final boolean antiRevokeNoticeEnabled=antiRevokeEnabled && noticeEnabled;
+            Log.i(TAG,"ANTI_REVOKE_NOTICE_CONFIG enabled="+antiRevokeNoticeEnabled);
+            
+            final boolean nativeVoiceEnabled = voiceForwardEnabled;
+            if (voiceForwardEnabled) {
+                VoiceRelayNativeForward.init(param.getClassLoader());
+                VoiceRelayNativeForward.configureDurationSpoof(durationSpoofEnabled);
+                installVoiceNativeForwardHooks(param.getClassLoader());
+                installVoiceForwardHooks(param.getClassLoader());
+            }
+            if (!hideAny && !wxidEnabled && !originalImageEnabled && !galleryLimitEnabled && !floatingNavEnabled && !readAllEnabled && !voiceForwardEnabled && !durationSpoofEnabled && !typingBlockEnabled && !antiRevokeEnabled) {
+                Log.i(TAG, "ALL_FEATURES_DISABLED");
+                return;
+            }
+
+            // Keep this call inside the same try block where originalImageEnabled
+            // is declared; otherwise Java reports "cannot find symbol".
+            if (originalImageEnabled || galleryLimitEnabled) {
+                installGalleryStartHooks(originalImageEnabled, galleryLimitEnabled);
+            }
+            if (galleryLimitEnabled) installGalleryCreationHooks();
+            
+            
+            // Direction checking needs the original message's isSend even when
+            // the separate native recall-notice option is disabled.
+            if (readAllEnabled || antiRevokeEnabled)
+                installSharedDatabaseCapture(param.getClassLoader(), readAllEnabled, antiRevokeEnabled);
+            if (readAllEnabled) installReadAllNativeStorageHooks(param.getClassLoader());
+
+            Method method = Activity.class.getDeclaredMethod("onPostResume");
+            hook(method).intercept(chain -> {
+                // Install the pre-draw guard before the host Activity finishes its
+                // resume callback. The first Me-tab frame must never contain
+                // unfiltered rows. Repeated calls are deduplicated per decor.
+                if (hideAny) {
+                    try {
+                        Activity early = (Activity) chain.getThisObject();
+                        if (WECHAT.equals(early.getPackageName())
+                                && early.getClass().getName().contains("LauncherUI")) observe(early);
+                    } catch (Throwable t) {
+                        Log.w(TAG, "MENU_EARLY_OBSERVER status=retry_after_resume kind="
+                                + t.getClass().getSimpleName());
+                    }
+                }
+                Object result = chain.proceed();
+                try {
+                    Activity activity = (Activity) chain.getThisObject();
+                    if (WECHAT.equals(activity.getPackageName())) {
+                        if (activity.getClass().getName().contains("LauncherUI")) {
+                            if (hideAny) observe(activity);
+                            if (floatingNavEnabled) FloatingNavHook.onLauncherResumed(activity, floatingScalePercent, floatingAlphaPercent);
+                            if (readAllEnabled) ReadAllAction.onLauncherResumed(activity, readScale, readAlpha, readRight, readBottom);
+                        }
+                        if (typingBlockEnabled) {
+                            TypingStatusHook.maybeStart(activity, param.getClassLoader(), target -> {
+                                hook(target).intercept(typingChain -> {
+                                    TypingStatusHook.blocked();
+                                    // The single exact outgoing signalling method is intentionally
+                                    // not executed; no message/keyboard operation is hooked.
+                                    return null;
+                                });
+                            });
+                        }
+                        if (antiRevokeEnabled) {
+                            AntiRevokeHook.maybeStart(activity, param.getClassLoader(), target -> {
+                                hook(target).intercept(recallChain -> {
+                                    AntiRevokeNativeNotice.RevokeEvent event;
+                                    try {
+                                        Object[] args=new Object[target.getParameterCount()];
+                                        for(int j=0;j<args.length;j++)args[j]=recallChain.getArg(j);
+                                        event=AntiRevokeNativeNotice.classify(args);
+                                    } catch(Throwable e) {
+                                        Log.w(TAG,"ANTI_REVOKE_DIRECTION status=unavailable kind="+e.getClass().getSimpleName());
+                                        event=AntiRevokeNativeNotice.RevokeEvent.unknown("hook_arg_error");
+                                    }
+                                    if(event.direction==AntiRevokeNativeNotice.Direction.SELF){
+                                        Log.i(TAG,"ANTI_REVOKE_EVENT action=passthrough direction=self");
+                                        return recallChain.proceed();
+                                    }
+                                    if(event.direction==AntiRevokeNativeNotice.Direction.UNKNOWN){
+                                        // Never accidentally block the user's own recall.
+                                        // If a unique original record cannot be checked,
+                                        // prefer the unmodified WeChat behavior.
+                                        Log.w(TAG,"ANTI_REVOKE_EVENT action=passthrough direction=unknown reason="+event.reason);
+                                        return recallChain.proceed();
+                                    }
+                                    AntiRevokeHook.blocked();
+                                    if(antiRevokeNoticeEnabled){
+                                        try {AntiRevokeNativeNotice.onBlocked(event);}
+                                        catch(Throwable e){
+                                            Log.w(TAG,"ANTI_REVOKE_NOTICE status=skip reason=callback_exception kind="+e.getClass().getSimpleName());
+                                        }
+                                    }
+                                    // Intercept only the verified incoming revoke.
+                                    return null;
+                                });
+                            });
+                        }
+                        if (antiRevokeNoticeEnabled) {
+                            AntiRevokeNativeNotice.maybeStart(activity,param.getClassLoader(), target -> {
+                                hook(target).intercept(storeChain -> {
+                                    AntiRevokeNativeNotice.captureStore(storeChain.getThisObject());
+                                    return storeChain.proceed();
+                                });
+                            });
+                        }
+                        if (nativeVoiceEnabled) VoiceRelayNativeForward.onResumed(activity);
+                        if (wxidEnabled) WxidProfileUi.onPostResume(activity);
+                        if (originalImageEnabled) originalImageHook.onActivityResumed(activity);
+                        if (galleryLimitEnabled) GalleryLimitHook.onActivityResumed(activity);
+                    }
+                } catch (Throwable t) {
+                    Log.w(TAG, "Activity observer failed", t);
+                }
+                return result;
+            });
+            Log.i(TAG, "HOOK_OK Activity.onPostResume");
+        } catch (Throwable t) {
+            Log.e(TAG, "HOOK_FAILED Activity.onPostResume", t);
+        }
+    }
+
+    /** Capture WeChat's already-open database handle; do not open WCDB ourselves. */
+    private void installSharedDatabaseCapture(ClassLoader loader, boolean readAll, boolean revokeNotice) {
+        try {
+            Class<?> wcdb = Class.forName("com.tencent.wcdb.database.SQLiteDatabase", false, loader);
+            int installed = 0;
+            for (Method m : wcdb.getDeclaredMethods()) {
+                String name = m.getName();
+                if (!(name.equals("query") || name.startsWith("rawQuery") || name.equals("update")
+                        || name.equals("updateWithOnConflict") || name.equals("execSQL"))) continue;
+                if (java.lang.reflect.Modifier.isStatic(m.getModifiers())) continue;
+                boolean hasString = false;
+                for (Class<?> type : m.getParameterTypes()) if (type == String.class) { hasString = true; break; }
+                if (!hasString) continue;
+                int argc = m.getParameterCount();
+                try {
+                    hook(m).intercept(chain -> {
+                        Object result = chain.proceed();
+                        try {
+                            Object[] args = new Object[argc];
+                            for (int i=0; i<argc; i++) args[i] = chain.getArg(i);
+                            if (readAll) {
+                                for (Object arg : args) {
+                                    if (arg instanceof String && ((String)arg).toLowerCase(java.util.Locale.ROOT).contains("rconversation")) {
+                                        ReadAllAction.captureDb(chain.getThisObject());
+                                        break;
+                                    }
+                                }
+                            }
+                            if (revokeNotice) AntiRevokeNativeNotice.captureDatabase(chain.getThisObject(), args);
+                        } catch (Throwable ignored) { /* Never affect the host's DB call. */ }
+                        return result;
+                    });
+                    installed++;
+                } catch (Throwable t) { Log.w(TAG, "DB_CAPTURE_HOOK_SKIPPED " + name); }
+            }
+            Log.i(TAG, "DB_CAPTURE_HOOKS_INSTALLED count=" + installed);
+        } catch (Throwable t) { Log.w(TAG, "DB_CAPTURE_UNAVAILABLE " + t.getClass().getSimpleName()); }
+    }
+
+    /** Retain the verified original WeChat storage.l4#b0 object for one-tap mark-read. */
+    private void installReadAllNativeStorageHooks(ClassLoader loader) {
+        try {
+            Class<?> cl = Class.forName("com.tencent.mm.storage.l4", false, loader);
+            int installed = 0;
+            for (Method m : cl.getDeclaredMethods()) {
+                if (!m.getName().equals("b0") && !m.getName().equals("Y")) continue;
+                if (java.lang.reflect.Modifier.isStatic(m.getModifiers())) continue;
+                try {
+                    hook(m).intercept(chain -> {
+                        try { NativeReadAll.captureStorage(chain.getThisObject()); }
+                        catch (Throwable ignored) { }
+                        return chain.proceed();
+                    });
+                    installed++;
+                } catch (Throwable ignored) { }
+            }
+            Log.i(TAG, "READ_ALL_NATIVE_STORAGE_HOOKS count=" + installed);
+        } catch (Throwable t) { Log.w(TAG, "READ_ALL_NATIVE_STORAGE_UNAVAILABLE " + t.getClass().getSimpleName()); }
+    }
+
+    /** One set of startActivity hooks shared by the original and count features. */
+    private void installGalleryStartHooks(boolean originalEnabled, boolean galleryLimitEnabled) {
+        hookStartMethod("startActivity", new Class<?>[]{Intent.class}, originalEnabled, galleryLimitEnabled);
+        hookStartMethod("startActivity", new Class<?>[]{Intent.class, Bundle.class}, originalEnabled, galleryLimitEnabled);
+        hookStartMethod("startActivityForResult", new Class<?>[]{Intent.class, int.class}, originalEnabled, galleryLimitEnabled);
+        hookStartMethod("startActivityForResult", new Class<?>[]{Intent.class, int.class, Bundle.class}, originalEnabled, galleryLimitEnabled);
+    }
+
+    private void hookStartMethod(String methodName, Class<?>[] argumentTypes,
+                                 boolean originalEnabled, boolean galleryLimitEnabled) {
+        try {
+            Method method = Activity.class.getDeclaredMethod(methodName, argumentTypes);
+            hook(method).intercept(chain -> {
+                try {
+                    Object receiver = chain.getThisObject();
+                    Object firstArg = chain.getArg(0);
+                    if (receiver instanceof Activity && firstArg instanceof Intent) {
+                        if (originalEnabled) OriginalImageHook.patchOutgoing((Activity) receiver, (Intent) firstArg);
+                        if (galleryLimitEnabled) GalleryLimitHook.patchOutgoing((Activity) receiver, (Intent) firstArg);
+                    }
+                } catch (Throwable t) {
+                    Log.w(TAG, "ORIGINAL_INTENT_HOOK_ERROR type=" + t.getClass().getSimpleName());
+                }
+                return chain.proceed();
+            });
+            Log.i(TAG, "GALLERY_START_HOOK_OK " + methodName + " args=" + argumentTypes.length);
+        } catch (Throwable t) {
+            Log.w(TAG, "GALLERY_START_HOOK_FAILED " + methodName + " args=" + argumentTypes.length, t);
+        }
+    }
+
+    /** The gallery reads its Intent during onCreate; patch before that happens. */
+    private void installGalleryCreationHooks() {
+        hookGalleryCreation(new Class<?>[]{Activity.class, Bundle.class});
+        // On persistable activities, Android can use the three-argument overload.
+        hookGalleryCreation(new Class<?>[]{Activity.class, Bundle.class, PersistableBundle.class});
+    }
+
+    private void hookGalleryCreation(Class<?>[] args) {
+        try {
+            Method method = Instrumentation.class.getDeclaredMethod("callActivityOnCreate", args);
+            hook(method).intercept(chain -> {
+                try {
+                    Object target = chain.getArg(0);
+                    if (target instanceof Activity) {
+                        GalleryLimitHook.patchBeforeCreate((Activity) target);
+                    }
+                } catch (Throwable t) {
+                    Log.w(TAG, "GALLERY_LIMIT_BEFORE_CREATE_FAILED type="
+                            + t.getClass().getSimpleName());
+                }
+                return chain.proceed();
+            });
+            Log.i(TAG, "GALLERY_LIMIT_CREATE_HOOK_OK args=" + args.length);
+        } catch (Throwable t) {
+            Log.w(TAG, "GALLERY_LIMIT_CREATE_HOOK_FAILED args=" + args.length
+                    + " type=" + t.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * A draw barrier rather than a timer-driven "hide after showing" strategy.
+     * OnPreDraw runs after ListView binding/layout but before any pixels reach
+     * the display. Each pass collapses every enabled Me row, then cancels the
+     * current frame so Android can measure the resulting 1px rows. Inactive
+     * tabs are left alone; the observer stays attached to LauncherUI for its
+     * lifetime so subsequent visits also have no first-frame flash.
+     */
+    private void observe(Activity activity) {
+        View decor = activity.getWindow() == null ? null : activity.getWindow().getDecorView();
+        if (!(decor instanceof ViewGroup) || !observed.add(decor)) return;
+        ViewGroup root = (ViewGroup) decor;
+        final boolean[] pendingScan = {true};
+        final View[] mePage = {null};
+        final int[] unresolvedFrames = {0};
+        final int[] hiddenCount = {0};
+        final boolean[] logged = {false};
+        Log.i(TAG, "MENU_PREDRAW_GUARD status=attached activity=" + activity.getClass().getSimpleName());
+
+        ViewTreeObserver.OnGlobalLayoutListener layoutListener = () -> pendingScan[0] = true;
+        ViewTreeObserver.OnPreDrawListener drawGuard = () -> {
+            if (!root.isAttachedToWindow()) return true;
+            // The Me page can be inflated lazily, after the Activity resumes.
+            // Refresh this cached marker on every layout while it is missing.
+            if (pendingScan[0] && (mePage[0] == null || !mePage[0].isAttachedToWindow()))
+                mePage[0] = findMePage(root, new int[]{SCAN_BUDGET});
+            if (!pendingScan[0] && (mePage[0] == null || !mePage[0].isShown())) return true;
+            pendingScan[0] = false;
+            try {
+                ScanBatch batch = hideAllMeRows(root, enabledFeatures);
+                if (batch.hidden > 0) {
+                    hiddenCount[0] += batch.hidden;
+                    if (!logged[0]) {
+                        Log.i(TAG, "MENU_PREDRAW_GUARD status=before_first_draw_hidden count=" + hiddenCount[0]);
+                        logged[0] = true;
+                    }
+                    unresolvedFrames[0] = 0;
+                    pendingScan[0] = true;
+                    return false; // Never draw intermediate, partially collapsed rows.
+                }
+                if (batch.unresolved) {
+                    // An entry exists but WeChat has not produced a safe, single
+                    // adapter row yet. Give its layout a few chances to settle;
+                    // do not permanently freeze LauncherUI on a new WeChat build.
+                    if (++unresolvedFrames[0] <= 4) {
+                        root.postInvalidateOnAnimation();
+                        pendingScan[0] = true;
+                        return false;
+                    }
+                    if (unresolvedFrames[0] == 5)
+                        Log.w(TAG, "MENU_PREDRAW_GUARD status=unresolved_row fail_safe=allow_frame");
+                } else {
+                    unresolvedFrames[0] = 0;
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "MENU_PREDRAW_GUARD status=scan_exception kind=" + t.getClass().getSimpleName());
+            }
+            return true;
+        };
+        ViewTreeObserver tree = root.getViewTreeObserver();
+        tree.addOnGlobalLayoutListener(layoutListener);
+        tree.addOnPreDrawListener(drawGuard);
+
+        // A low-frequency safety net only requests a future pre-draw pass. It
+        // never hides rows after the display has already rendered them.
+        Runnable periodic = new Runnable() {
+            @Override public void run() {
+                if (!root.isAttachedToWindow() || activity.isDestroyed()) {
+                    ViewTreeObserver current = root.getViewTreeObserver();
+                    if (current.isAlive()) {
+                        current.removeOnGlobalLayoutListener(layoutListener);
+                        current.removeOnPreDrawListener(drawGuard);
+                    }
+                    observed.remove(root);
+                    return;
+                }
+                pendingScan[0] = true;
+                if (mePage[0] != null && mePage[0].isShown()) root.postInvalidateOnAnimation();
+                root.postDelayed(this, POLL_MS);
+            }
+        };
+        root.postDelayed(periodic, 500);
+    }
+
+    private static final class ScanBatch {
+        int hidden;
+        boolean unresolved;
+    }
+
+    private static ScanBatch hideAllMeRows(ViewGroup root, boolean[] enabled) {
+        restoreReusedRows(enabled);
+        ScanBatch batch = new ScanBatch();
+        // Four independently configurable entries: do not hide only the first
+        // row and wait for a 300ms timer before hiding the next one.
+        for (int pass = 0; pass < HideSettings.KEYS.length; pass++) {
+            ScanResult result = scanAndHide(root, enabled);
+            if (!result.hidden) {
+                batch.unresolved = result.found;
+                break;
+            }
+            batch.hidden++;
+        }
+        return batch;
+    }
+
+    private static View findMePage(View node, int[] budget) {
+        if (node == null || --budget[0] < 0) return null;
+        if ("com.tencent.mm.ui.ProfileDispatchTouchEventLayout".equals(node.getClass().getName()))
+            return node;
+        if (node instanceof ViewGroup) {
+            ViewGroup parent = (ViewGroup) node;
+            for (int i = 0; i < parent.getChildCount() && budget[0] > 0; i++) {
+                View found = findMePage(parent.getChildAt(i), budget);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static final class ScanResult {
+        final boolean found, hidden;
+        final String label;
+        final TextView labelView;
+        final View target;
+        ScanResult(boolean found, boolean hidden, String label, TextView labelView, View target) {
+            this.found = found;
+            this.hidden = hidden;
+            this.label = label;
+            this.labelView = labelView;
+            this.target = target;
+        }
+    }
+
+    private static ScanResult scanAndHide(ViewGroup root, boolean[] enabled) {
+        int[] budget = {SCAN_BUDGET};
+        TextView label = findLabel(root, budget, enabled);
+        if (label == null || !label.isShown())
+            return new ScanResult(false, false, "", label, null);
+        int feature = resolveFeature(label);
+        if (feature < 0 || !enabled[feature]) return new ScanResult(false, false, "", label, null);
+
+        View row = chooseRow(label, root);
+        if (row == null) return new ScanResult(true, false, label.getText().toString(), label, null);
+        if (row.getVisibility() == View.GONE)
+            return new ScanResult(true, false, label.getText().toString(), label, row);
+
+        // The direct parent in this build is PullDownListView (a ListView).
+        // ListView measures each adapter item separately and may keep its slot
+        // even when the child view is GONE. A 1px EXACT-height INVISIBLE row
+        // is a minimal, reversible workaround; no adapter/data changes.
+        ViewParent parent = row.getParent();
+        if (parent instanceof ListView) {
+            ListView list = (ListView) parent;
+            ViewGroup.LayoutParams lp = row.getLayoutParams();
+            if (lp == null) {
+                Log.w(TAG, "MENU_COLLAPSE_SKIPPED no layout params");
+                return new ScanResult(true, false, label.getText().toString(), label, row);
+            }
+            if (!collapsedRows.containsKey(row)) {
+                collapsedRows.put(row, new OriginalRowState(row, lp, feature));
+            }
+
+            row.setMinimumHeight(0);
+            lp.height = COLLAPSED_HEIGHT_PX; // NOT 0: ListView treats <=0 as UNSPECIFIED
+            row.setVisibility(View.INVISIBLE); // unclickable, but measured as 1px
+            row.setLayoutParams(lp);
+            list.requestLayout();
+            list.invalidate();
+        } else {
+            // Fall back to the already-tested 2.5 behavior outside a ListView.
+            row.setVisibility(View.GONE);
+            if (parent instanceof View) ((View) parent).requestLayout();
+            Log.i(TAG, "MENU_FALLBACK_GONE parent="
+                    + (parent == null ? "null" : parent.getClass().getName()));
+        }
+        return new ScanResult(true, true, label.getText().toString(), label, row);
+    }
+
+    /**
+     * Recycler safety: a collapsed list child may be reused for another item.
+     * Inspect only the label in that same row; do not log other user content.
+     * Restore a view's original height and visibility as soon as it no longer
+     * contains the card label. This avoids a recycled row hiding another menu.
+     */
+    private static void restoreReusedRows(boolean[] enabled) {
+        Iterator<Map.Entry<View, OriginalRowState>> it = collapsedRows.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<View, OriginalRowState> entry = it.next();
+            View row = entry.getKey();
+            if (row == null) { it.remove(); continue; }
+            if (!row.isAttachedToWindow()) continue;
+            OriginalRowState original = entry.getValue();
+            if (enabled[original.featureIndex]
+                    && containsLabelForFeature(row, new int[]{1200}, original.featureIndex)) continue;
+            ViewGroup.LayoutParams lp = row.getLayoutParams();
+            if (lp != null) { lp.height = original.layoutHeight; row.setLayoutParams(lp); }
+            row.setMinimumHeight(original.minimumHeight);
+            row.setVisibility(original.visibility);
+            it.remove();
+            Log.i(TAG, "MENU_ROW_RESTORED reused view");
+        }
+    }
+
+    private static boolean containsLabelForFeature(View node, int[] budget, int featureIndex) {
+        if (node == null || --budget[0] <= 0) return false;
+        if (node instanceof TextView) {
+            CharSequence text = ((TextView) node).getText();
+            if (text != null && resolveFeature((TextView) node) == featureIndex) return true;
+        }
+        if (node instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) node;
+            for (int i = 0; i < group.getChildCount() && budget[0] > 0; i++) {
+                if (containsLabelForFeature(group.getChildAt(i), budget, featureIndex)) return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Choose only the outer menu item, not a text-only child.
+     *
+     * The preceding version picked the highest-scoring ancestor, including a
+     * narrow text wrapper. That hid the title but left an empty clickable item.
+     * This implementation deliberately fails closed if it cannot identify a
+     * wide, single-item container. It uses no obfuscated WeChat class names.
+     */
+    private static View chooseRow(TextView label, ViewGroup root) {
+        // In the verified WeChat 8.0.79 layout each entry is a direct ListView
+        // child. This boundary exists before all dimensions are measurable;
+        // preferring it is essential for hiding on the *first* pre-draw.
+        for (View item = label; item != null && item != root;) {
+            ViewParent parent = item.getParent();
+            if (parent instanceof ListView) {
+                if (!containsOtherMeMenuLabel(item, label, new int[]{1600})) return item;
+                break; // Never collapse a row containing multiple Me entries.
+            }
+            item = parent instanceof View ? (View) parent : null;
+        }
+        float density = root.getResources().getDisplayMetrics().density;
+        int minHeight = Math.max(1, (int) (34 * density));
+        int maxHeight = Math.max(minHeight, (int) (180 * density));
+        int rootWidth = Math.max(1, root.getWidth());
+        int labelHeight = Math.max(1, label.getHeight());
+        View best = null;
+        int bestDepth = -1;
+        int bestWidth = -1;
+
+        View node = label;
+        for (int depth = 0; depth < 28 && node != null && node != root; depth++) {
+            if (node instanceof ViewGroup && node != label && node.isShown()) {
+                int width = node.getWidth();
+                int height = node.getHeight();
+                // An entire WeChat menu item is typically almost full width;
+                // never hide a narrow child wrapper around just the text.
+                boolean wide = (long) width * 100 >= (long) rootWidth * 72;
+                boolean plausibleHeight = height >= Math.max(minHeight, labelHeight)
+                        && height <= maxHeight;
+                // Do not remove a parent holding 收藏、朋友圈、作品、表情, etc.
+                boolean singleItem = !containsOtherMeMenuLabel(node, label, new int[]{1600});
+                if (wide && plausibleHeight && singleItem) {
+                    // Pick the outermost plausible container so its icon, title,
+                    // trailing arrow, click target and allocated height disappear.
+                    // At equal depths use the widest container.
+                    if (depth > bestDepth || (depth == bestDepth && width > bestWidth)) {
+                        best = node;
+                        bestDepth = depth;
+                        bestWidth = width;
+                    }
+                }
+            }
+            ViewParent parent = node.getParent();
+            node = parent instanceof View ? (View) parent : null;
+        }
+        return best;
+    }
+
+    /** Only inspect labels of the Me tab; no contact, conversation or chat text logging. */
+    private static boolean containsOtherMeMenuLabel(View node, TextView target, int[] budget) {
+        if (node == null || --budget[0] <= 0) return false;
+        if (node instanceof TextView && node != target) {
+            CharSequence cs = ((TextView) node).getText();
+            if (cs != null && isOtherMeMenuTitle(cs.toString().trim())) return true;
+        }
+        if (node instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) node;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                if (containsOtherMeMenuLabel(g.getChildAt(i), target, budget)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isOtherMeMenuTitle(String s) {
+        return "服务".equals(s) || "收藏".equals(s) || "朋友圈".equals(s)
+                || "作品".equals(s) || "表情".equals(s) || "设置".equals(s)
+                || "支付".equals(s) || "视频号".equals(s)
+                || "小店与卡包".equals(s) || "卡包".equals(s) || "卡券".equals(s)
+                || "Favorites".equalsIgnoreCase(s) || "Settings".equalsIgnoreCase(s);
+    }
+
+    /**
+     * Restrict every setting to the Me tab.  The same text "朋友圈" appears
+     * in Discover, but this module intentionally never operates on that page.
+     * ProfileDispatchTouchEventLayout was confirmed in the device's view trace.
+     * If this marker changes in a later WeChat build, fail closed.
+     */
+    private static int resolveFeature(TextView label) {
+        if (label == null || !hasMePageAncestor(label)) return -1;
+        CharSequence value = label.getText();
+        if (value == null) return -1;
+        return HideSettings.featureForLabel(value.toString().trim());
+    }
+
+    private static boolean hasMePageAncestor(View view) {
+        View current = view;
+        for (int i = 0; i < 35 && current != null; i++) {
+            if ("com.tencent.mm.ui.ProfileDispatchTouchEventLayout"
+                    .equals(current.getClass().getName())) return true;
+            ViewParent p = current.getParent();
+            current = p instanceof View ? (View) p : null;
+        }
+        return false;
+    }
+
+    private static TextView findLabel(View node, int[] budget, boolean[] enabled) {
+        if (node == null || --budget[0] < 0 || !node.isShown()) return null;
+        if (node instanceof TextView) {
+            CharSequence text = ((TextView) node).getText();
+            if (text != null) {
+                int index = resolveFeature((TextView) node);
+                if (index >= 0 && enabled[index]) return (TextView) node;
+            }
+        }
+        if (node instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) node;
+            for (int i = 0; i < group.getChildCount() && budget[0] > 0; i++) {
+                TextView found = findLabel(group.getChildAt(i), budget, enabled);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    /** Phase 3.9.46: patch only new outgoing voice metadata at native VoiceStorage commits. */
+    private void installVoiceDurationSpoofHooks(ClassLoader loader, int seconds) {
+        if (loader == null || (seconds != 0 && !VoiceDurationSpoofSettings.valid(seconds))) return;
+        try {
+            Class<?> record = Class.forName("f81.c1",false,loader);
+            for (String[] spec : new String[][] {
+                    {"f81.m1","u1"}, {"f81.m1","v1"}, {"f81.d1","x"}}) {
+                final String ownerName=spec[0], methodName=spec[1];
+                try {
+                    Class<?> owner=Class.forName(ownerName,false,loader);
+                    Method method;
+                    if ("v1".equals(methodName))
+                        method=owner.getDeclaredMethod(methodName,String.class,record);
+                    else method=owner.getDeclaredMethod(methodName,record);
+                    if (method.getReturnType()!=boolean.class || method.isSynthetic()
+                            || method.isBridge() || java.lang.reflect.Modifier.isAbstract(method.getModifiers())) {
+                        Log.w(TAG,"VOICE_DURATION_HOOK target="+ownerName+"#"+methodName+" status=signature_mismatch");
+                        continue;
+                    }
+                    hook(method).intercept(chain -> {
+                        try {
+                            Object obj=chain.getArg("v1".equals(methodName)?1:0);
+                            VoiceDurationSpoofHook.beforeStorageWrite(obj,seconds,ownerName+"#"+methodName);
+                        } catch (Throwable t) {
+                            Log.w(TAG,"VOICE_DURATION_WRITE_ERROR kind="+t.getClass().getSimpleName());
+                        }
+                        return chain.proceed(); // One original call, never suppressed.
+                    });
+                    Log.i(TAG,"VOICE_DURATION_HOOK target="+ownerName+"#"+methodName+" status=ok seconds="+seconds);
+                } catch (Throwable t) {
+                    Log.w(TAG,"VOICE_DURATION_HOOK target="+ownerName+"#"+methodName
+                            +" status=unavailable kind="+t.getClass().getSimpleName());
+                }
+            }
+        } catch (Throwable t) { Log.w(TAG,"VOICE_DURATION_HOOK status=unavailable kind="+t.getClass().getSimpleName()); }
+    }
+
+    /** 3.9.43: WeChat-native picker result + verified recorder controller lifecycle. */
+    private void installVoiceNativeForwardHooks(ClassLoader loader) {
+        try {
+            Class<?> controller=Class.forName("xm.y0",false,loader);
+            int n=0;
+            for(java.lang.reflect.Constructor<?> ctor:controller.getDeclaredConstructors()) {
+                try {
+                    hook(ctor).intercept(chain -> {
+                        Object ret=chain.proceed();
+                        VoiceRelayNativeForward.controllerConstructed(chain.getThisObject());
+                        Log.i(TAG,"VOICE_NATIVE_CTOR status=observed runtime=true argc="+ctor.getParameterCount());
+                        return ret;
+                    });n++;
+                }catch(Throwable t){Log.w(TAG,"VOICE_NATIVE_CTOR status=failed kind="+t.getClass().getSimpleName());}
+            }
+            Log.i(TAG,"VOICE_NATIVE_CTOR status=installed count="+n);
+        }catch(Throwable t){Log.w(TAG,"VOICE_NATIVE_CTOR status=unavailable kind="+t.getClass().getSimpleName());}
+        try {
+            Method setResult=Activity.class.getDeclaredMethod("setResult",int.class,Intent.class);
+            hook(setResult).intercept(chain -> {
+                Object ret=chain.proceed();
+                try {VoiceRelayNativeForward.activityResultSet((Activity)chain.getThisObject(),
+                        (Integer)chain.getArg(0),(Intent)chain.getArg(1));}
+                catch(Throwable t){Log.w(TAG,"VOICE_NATIVE_PICKER status=result_hook_exception");}
+                return ret;
+            });
+            Log.i(TAG,"VOICE_NATIVE_PICKER_HOOK status=ok target=Activity.setResult");
+        }catch(Throwable t){Log.w(TAG,"VOICE_NATIVE_PICKER_HOOK status=failed kind="+t.getClass().getSimpleName());}
+        // Fallback for an Activity whose subclass delegates result delivery to
+        // the standard Android implementation. The request code is unique.
+        try {
+            Method resultBase=Activity.class.getDeclaredMethod("onActivityResult",
+                    int.class,int.class,Intent.class);
+            hook(resultBase).intercept(chain -> {
+                Object result=chain.proceed();
+                try {VoiceRelayNativeForward.activityResultReceived((Activity)chain.getThisObject(),
+                        (Integer)chain.getArg(0),(Integer)chain.getArg(1),(Intent)chain.getArg(2));}
+                catch(Throwable ignored){}
+                return result;
+            });
+            Log.i(TAG,"VOICE_NATIVE_PICKER_HOOK status=ok target=Activity.onActivityResult");
+        }catch(Throwable t){Log.w(TAG,"VOICE_NATIVE_PICKER_HOOK status=base_result_unavailable");}
+        // The original chat Activity may override onActivityResult. Hook the
+        // actual class methods (plus base) so both modern and legacy dispatch work.
+        for(String name:new String[]{"com.tencent.mm.ui.chatting.ChattingUI",
+                "com.tencent.mm.ui.LauncherUI"}) {
+            try {
+                Class<?> c=Class.forName(name,false,loader);
+                for(Method m:c.getDeclaredMethods()) {
+                    if(!"onActivityResult".equals(m.getName()) || m.getParameterCount()!=3
+                            || m.getParameterTypes()[0]!=int.class || m.getParameterTypes()[1]!=int.class
+                            || m.getParameterTypes()[2]!=Intent.class)continue;
+                    try {
+                        hook(m).intercept(chain -> {
+                            Object result=chain.proceed();
+                            try {VoiceRelayNativeForward.activityResultReceived((Activity)chain.getThisObject(),
+                                    (Integer)chain.getArg(0),(Integer)chain.getArg(1),(Intent)chain.getArg(2));}
+                            catch(Throwable t){Log.w(TAG,"VOICE_NATIVE_PICKER status=result_callback_exception");}
+                            return result;
+                        });
+                        Log.i(TAG,"VOICE_NATIVE_PICKER_HOOK status=ok target="+name+".onActivityResult");
+                    }catch(Throwable ignored){}
+                }
+            }catch(Throwable ignored){}
+        }
+    }
+
+    // WeChat 8.0.79 production voice flow: user selection, native picker,
+    // genuine xm.y0 recording and a one-shot SILK replacement at nk0.x#E.
+    private static long lastLongPress;
+    private static final String VOICE_MENU_TAG = "zilin_voice_forward_demo";
+    private final java.util.Set<String> audioPathsHooked = new java.util.HashSet<>();
+    private final ThreadLocal<Object> playbackMessage = new ThreadLocal<>();
+
+    private void installVoiceForwardHooks(ClassLoader loader) {
+        installVoiceRecordingHooks(loader);
+        installVoiceStateHook(loader);
+        installVoiceUploadHook(loader);
+        installVoicePlaybackHooks(loader);
+        installVoiceLongPress(new Class<?>[0]);
+        installVoiceLongPress(new Class<?>[]{float.class, float.class});
+        installVoicePopup("showAtLocation", new Class<?>[]{View.class, int.class, int.class, int.class});
+        installVoicePopup("showAsDropDown", new Class<?>[]{View.class});
+        installVoicePopup("showAsDropDown", new Class<?>[]{View.class, int.class, int.class});
+        installVoicePopup("showAsDropDown", new Class<?>[]{View.class, int.class, int.class, int.class});
+        Log.i(TAG, "VOICE_FORWARD_HOOKS_INSTALLED");
+    }
+
+    private void installVoiceRecordingHooks(ClassLoader loader) {
+        try {
+            Class<?> owner = Class.forName("f81.l1", false, loader);
+            Method m = owner.getDeclaredMethod("startRecord", String.class);
+            hook(m).intercept(chain -> {
+                try { VoiceSourceFileBridgeProbe.recorderStart(chain.getArg(0)); }
+                catch (Throwable ignored) { }
+                return chain.proceed();
+            });
+            Log.i(TAG, "VOICE_RECORD_FILE_HOOK_OK");
+        } catch (Throwable t) {
+            Log.w(TAG, "VOICE_RECORD_FILE_HOOK_UNAVAILABLE " + t.getClass().getSimpleName());
+        }
+        // A native controller created by WeChat itself should be reused.
+        try {
+            Class<?> owner = Class.forName("xm.y0", false, loader);
+            Class<?> msg = Class.forName("com.tencent.mm.storage.e9", false, loader);
+            Method m = owner.getDeclaredMethod("e", String.class, msg, String.class);
+            hook(m).intercept(chain -> {
+                try { VoiceRelayNativeForward.controllerUsed(chain.getThisObject()); }
+                catch (Throwable ignored) { }
+                return chain.proceed();
+            });
+        } catch (Throwable t) {
+            Log.w(TAG, "VOICE_RECORDER_CONTEXT_HOOK_UNAVAILABLE " + t.getClass().getSimpleName());
+        }
+    }
+
+    private void installVoiceStateHook(ClassLoader loader) {
+        try {
+            Class<?> owner = Class.forName("fk0.d", false, loader);
+            java.lang.reflect.Constructor<?> ctor = owner.getDeclaredConstructor(String.class, String.class);
+            hook(ctor).intercept(chain -> {
+                Object result = chain.proceed();
+                try { VoiceRelayNativeForward.nativeStateConstructed(chain.getThisObject()); }
+                catch (Throwable ignored) { }
+                return result;
+            });
+        } catch (Throwable t) {
+            Log.w(TAG, "VOICE_STATE_HOOK_UNAVAILABLE " + t.getClass().getSimpleName());
+        }
+    }
+
+    private void installVoiceUploadHook(ClassLoader loader) {
+        try {
+            Class<?> owner = Class.forName("nk0.x", false, loader);
+            Class<?> callback = Class.forName("ab6.l", false, loader);
+            Class<?> continuation = Class.forName("kotlin.coroutines.Continuation", false, loader);
+            Method m = owner.getDeclaredMethod("E", callback, continuation);
+            hook(m).intercept(chain -> {
+                boolean nativeAttempt = VoiceRelayNativeForward.isAwaitingUpload();
+                boolean forwarded = false;
+                try {
+                    forwarded = VoiceForwardRelay.onNativeVoiceSend(
+                            getDeclaredFieldSafe(chain.getThisObject(), "i"),
+                            VoiceSourceFileBridgeProbe.currentRecordingFile());
+                } catch (Throwable t) {
+                    Log.e(TAG, "VOICE_RELAY_ERROR " + t.getClass().getSimpleName());
+                }
+                if (nativeAttempt) {
+                    VoiceRelayNativeForward.onPayloadResult(forwarded);
+                    if (!forwarded) {
+                        Log.w(TAG, "VOICE_NATIVE_SEND blocked_before_upload");
+                        return Integer.valueOf(-1);
+                    }
+                }
+                return chain.proceed();
+            });
+            Log.i(TAG, "VOICE_NATIVE_UPLOAD_HOOK_OK");
+        } catch (Throwable t) {
+            Log.w(TAG, "VOICE_NATIVE_UPLOAD_HOOK_UNAVAILABLE " + t.getClass().getSimpleName());
+        }
+    }
+
+    /** Bind native playback x(path) to the selected message without probing other media. */
+    private void installVoicePlaybackHooks(ClassLoader loader) {
+        try {
+            Class<?> cls = Class.forName("com.tencent.mm.ui.chatting.x0", false, loader);
+            Class<?> e9 = Class.forName("com.tencent.mm.storage.e9", false, loader);
+            Method m = cls.getDeclaredMethod("H", e9, boolean.class);
+            hook(m).intercept(chain -> {
+                inspectPlaybackController(chain.getThisObject());
+                playbackMessage.set(chain.getArg(0));
+                try { return chain.proceed(); }
+                finally { playbackMessage.remove(); }
+            });
+            Log.i(TAG, "VOICE_PLAYBACK_HOOK_OK");
+        } catch (Throwable t) {
+            Log.w(TAG, "VOICE_PLAYBACK_HOOK_UNAVAILABLE " + t.getClass().getSimpleName());
+        }
+    }
+
+    private void inspectPlaybackController(Object player) {
+        if (player == null) return;
+        Object controller = getDeclaredFieldSafe(player, "i");
+        if (controller == null) return;
+        for (Class<?> cls = controller.getClass(); cls != null && cls != Object.class; cls=cls.getSuperclass()) {
+            for (Method m : cls.getDeclaredMethods()) {
+                Class<?>[] p = m.getParameterTypes();
+                if (!m.getName().equals("x") || p.length != 4 || p[0] != String.class
+                        || java.lang.reflect.Modifier.isAbstract(m.getModifiers())
+                        || java.lang.reflect.Modifier.isNative(m.getModifiers())) continue;
+                String key = cls.getName()+"#x/4";
+                if (!audioPathsHooked.add(key)) continue;
+                try {
+                    hook(m).intercept(chain -> {
+                        try {
+                            VoiceSourceFileBridgeProbe.playback(
+                                    playbackMessage.get(), chain.getArg(0), VoiceMessageProbe.selectedVoiceMessage());
+                        } catch (Throwable ignored) { }
+                        return chain.proceed();
+                    });
+                    Log.i(TAG, "VOICE_PLAYBACK_PATH_HOOK_OK");
+                } catch (Throwable t) {
+                    audioPathsHooked.remove(key);
+                    Log.w(TAG, "VOICE_PLAYBACK_PATH_HOOK_SKIPPED " + t.getClass().getSimpleName());
+                }
+            }
+        }
+    }
+
+    private void installVoiceLongPress(Class<?>[] args) {
+        try {
+            Method m = View.class.getDeclaredMethod("performLongClick", args);
+            hook(m).intercept(chain -> {
+                View view = chain.getThisObject() instanceof View ? (View)chain.getThisObject() : null;
+                long now = SystemClock.uptimeMillis();
+                if (view != null && now - lastLongPress > 350) {
+                    lastLongPress = now;
+                    try { VoiceMessageProbe.onLongPress(view); }
+                    catch (Throwable ignored) { }
+                }
+                return chain.proceed();
+            });
+        } catch (Throwable t) { Log.w(TAG, "VOICE_LONG_PRESS_HOOK_SKIPPED " + t.getClass().getSimpleName()); }
+    }
+
+    private void installVoicePopup(String name, Class<?>[] args) {
+        try {
+            Method m = PopupWindow.class.getDeclaredMethod(name, args);
+            hook(m).intercept(chain -> {
+                Object result = chain.proceed();
+                try {
+                    if (SystemClock.uptimeMillis() - lastLongPress < 3000) {
+                        PopupWindow popup = (PopupWindow)chain.getThisObject();
+                        View root = popup.getContentView();
+                        if (root != null && "gl5.d5".equals(root.getClass().getName()))
+                            root.postDelayed(() -> injectVoiceForwardMenu(root, popup), 180L);
+                    }
+                } catch (Throwable ignored) { }
+                return result;
+            });
+        } catch (Throwable t) { Log.w(TAG, "VOICE_POPUP_HOOK_SKIPPED " + t.getClass().getSimpleName()); }
+    }
+
+    /** Reuse the verified WeChat voice popup structure and its native click event. */
+    private static void injectVoiceForwardMenu(View root, PopupWindow popup) {
+        try {
+            if (!"gl5.d5".equals(root.getClass().getName())) return;
+            // The selected item has already been verified as an authentic voice
+            // message. Outgoing voice popups can differ in their playback and
+            // transcription menu labels, so require only the stable 收藏 anchor.
+            if (VoiceMessageProbe.selectedVoiceMessage() == null) return;
+            TextView favorite = findExactLabel(root, "收藏", new int[]{0});
+            if (favorite == null) return;
+            ViewGroup row = findClickableAncestor(favorite, 4);
+            if (row == null || !(row.getParent() instanceof LinearLayout)) return;
+            LinearLayout group = (LinearLayout) row.getParent();
+            for (int i=0; i<group.getChildCount(); i++)
+                if (VOICE_MENU_TAG.equals(group.getChildAt(i).getTag())) return;
+            LinearLayout item = new LinearLayout(root.getContext());
+            item.setTag(VOICE_MENU_TAG);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setGravity(Gravity.CENTER);
+            item.setClickable(true);
+            item.setEnabled(true);
+            item.setFocusable(true);
+            item.setContentDescription("转发语音");
+            ViewGroup.LayoutParams original = row.getLayoutParams();
+            LinearLayout.LayoutParams params = original instanceof LinearLayout.LayoutParams
+                    ? new LinearLayout.LayoutParams((LinearLayout.LayoutParams)original)
+                    : new LinearLayout.LayoutParams(dp(root, 65), ViewGroup.LayoutParams.WRAP_CONTENT);
+            TextView title = new TextView(root.getContext());
+            title.setText("转发");
+            title.setTextColor(favorite.getCurrentTextColor());
+            title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, favorite.getTextSize());
+            title.setGravity(Gravity.CENTER);
+            title.setPadding(dp(root, 7),dp(root, 13),dp(root, 7),dp(root, 13));
+            item.addView(title, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            item.setOnClickListener(v -> {
+                try { popup.dismiss(); } catch (Throwable ignored) { }
+                try { VoiceRelayNativeForward.openSelected(root); }
+                catch (Throwable t) {
+                    Log.w(TAG, "VOICE_FORWARD_MENU_FAILED " + t.getClass().getSimpleName());
+                    Toast.makeText(root.getContext(), "转发准备失败，请重新打开菜单", Toast.LENGTH_SHORT).show();
+                }
+            });
+            group.addView(item,group.indexOfChild(row)+1,params);
+        } catch (Throwable t) { Log.w(TAG, "VOICE_FORWARD_MENU_INJECTION_FAILED " + t.getClass().getSimpleName()); }
+    }
+
+    private static Object getDeclaredFieldSafe(Object owner, String fieldName) {
+        if (owner == null) return null;
+        for (Class<?> cls = owner.getClass(); cls != null && cls != Object.class; cls = cls.getSuperclass()) {
+            try {
+                java.lang.reflect.Field f = cls.getDeclaredField(fieldName);
+                f.setAccessible(true);
+                return f.get(owner);
+            } catch (NoSuchFieldException ignored) { }
+            catch (Throwable ignored) { return null; }
+        }
+        return null;
+    }
+
+    private static int dp(View view, float amount) {
+        return (int)(view.getResources().getDisplayMetrics().density*amount+0.5f);
+    }
+    private static ViewGroup findClickableAncestor(View view, int maxDepth) {
+        for (int i=0; i<maxDepth && view!=null; i++) {
+            if (view.isClickable() && view instanceof ViewGroup) return (ViewGroup)view;
+            ViewParent parent = view.getParent();
+            view = parent instanceof View ? (View)parent : null;
+        }
+        return null;
+    }
+    private static TextView findExactLabel(View view, String label, int[] visited) {
+        if (view == null || visited[0]++ >= 110) return null;
+        if (view instanceof TextView && label.contentEquals(((TextView)view).getText())) return (TextView)view;
+        if (view instanceof ViewGroup) {
+            ViewGroup group=(ViewGroup)view;
+            for (int i=0; i<group.getChildCount(); i++) {
+                TextView found=findExactLabel(group.getChildAt(i),label,visited);
+                if (found!=null) return found;
+            }
+        }
+        return null;
+    }
+}

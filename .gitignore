@@ -1,0 +1,25 @@
+# Android Studio / Gradle
+.gradle/
+.idea/
+**/build/
+.local/
+local.properties
+.cxx/
+.externalNativeBuild/
+*.iml
+/captures/
+
+# Signing material and private files
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+keystore.properties
+*.log
+*.trace
+
+# OS/editor
+.DS_Store
+Thumbs.db
+.vscode/

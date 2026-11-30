@@ -1,0 +1,76 @@
+# ZilinVchat
+
+**ZilinVchat** 是由 [zilinhero](https://github.com/zilinhero) 开发的 Android **微信增强模块**，兼容 **Vector / LSPosed**，基于 **libxposed API 102**。本项目为独立第三方作品，与微信及腾讯无官方关联。
+
+> **兼容性说明：** 目前主要在 **Pixel 9 Pro / Android 17 / Vector-LSPosed / Google Play 微信 8.0.79（versionCode 3183）** 上完成开发和真机验证。其他微信版本、设备及 Android 版本未经验证。微信内部类名和接口可能随更新发生变化。
+
+## 功能
+
+1. **「我」页面入口隐藏**：可分别隐藏「朋友圈」「作品」「表情」「小店与卡包」，不留空白行、不接受点击；首次进入页面时在绘制前隐藏，不影响「发现」页面。
+2. **查看并复制 WXID**：在好友资料页显示、复制 WXID。
+3. **默认发送原图**：选择图片时默认勾选原图。
+4. **放宽九图限制**：提高单次选图数量上限（目标 99 张，实际表现视微信版本而定）。
+5. **悬浮底部导航**：支持调整大小（10–200%）和透明度（0–100%）。
+6. **一键全部已读**：通过微信内部已读机制即时处理未读会话；按钮大小、透明度及位置可调。
+7. **语音转发**：可以转发收到的语音，也可以将自己已发出的语音再次转发给其他联系人；使用微信原生好友选择和发送流程，正常模式下保留原语音的显示时长。
+8. **语音时长伪装**：可设置显示为 1–60 秒；开启时优先于原语音时长。
+9. **屏蔽「正在输入」**：阻止发送自己的输入状态。
+10. **防撤回及本地提示**：保留对方尝试撤回的消息，灰色提示紧跟对应的原消息；自己撤回时由微信正常处理。
+
+每项功能可独立开启或关闭。部分设置修改后需彻底结束微信进程并重新打开。
+
+## 运行要求
+
+- Android 设备及可用的 Root / Vector / LSPosed 环境。
+- 兼容 **libxposed API 102** 的框架。
+- 已验证目标微信：**Google Play 微信 8.0.79（3183）**。
+
+模块应用 ID：`io.github.zilinhero.zilinvchat`  
+Xposed 模块入口：`io.github.zilinhero.zilinvchat.ZilinModule`  
+微信作用域：`com.tencent.mm`
+
+## 安装
+
+1. 从本项目的可信 Release 下载正式签名 APK，或通过 Android Studio 自行构建 APK。
+2. 安装 **ZilinVchat**，在 Vector/LSPosed 中启用它，并将作用域设置为**微信 `com.tencent.mm`**。
+3. 打开 ZilinVchat，选择功能并确认设置已经**成功同步到框架**。
+4. 强制停止微信后重新打开，验证相应功能。
+
+### 设置打开了，但微信中没有生效？
+
+先检查 ZilinVchat 是否已启用、作用域是否正确，以及设置页面是否显示同步成功。若模块在微信进程中已加载，但配置同步仍异常，可尝试用 ADB 启动一次设置页面，再重新同步：
+
+```powershell
+adb shell am force-stop io.github.zilinhero.zilinvchat
+adb shell am start -n io.github.zilinhero.zilinvchat/.MainActivity
+```
+
+随后在 ZilinVchat 中点击重新同步，再强制停止并打开微信。此步骤只用于排查部分 Vector 环境中首次打开设置应用时的框架服务连接问题；并不意味着所有安装环境都需要 ADB。
+
+## 从源码构建
+
+- 使用 Android Studio 打开仓库根目录，完成 Gradle 同步。
+- JDK：**17**；`compileSdk=37`，`minSdk=29`，`targetSdk=35`。
+- Android Gradle Plugin：**9.4.0**；libxposed `api/service 102.0.0`。
+- 在 Android Studio 中执行 **Build → Generate APKs**，或使用本地可用的 Gradle 构建工具。
+- 本仓库不包含 Gradle Wrapper；若需命令行 `./gradlew`，请先自行添加可信的官方 Wrapper。
+- 正式发布前须使用单独的、长期保留的签名密钥。**不要提交**签名文件、密钥口令、私人日志或聊天数据。
+
+## 隐私与风险
+
+- 本模块运行于本机，部分功能需要访问微信的 UI、消息元信息、聊天数据库及本地语音文件。
+- 工程未声明 Android `INTERNET` 权限，也未配置开发者运营的数据上传服务；微信本身的联网行为不受此说明约束。
+- 防撤回提示会写入微信本地消息存储；使用前建议备份重要聊天数据。
+- 反馈问题时请对日志脱敏，不要公开私聊内容、联系人、WXID、语音文件、数据库或私人路径。
+- 依赖微信非公开实现；微信升级后可能失效或产生兼容性风险。
+
+详细说明见 [隐私说明](docs/PRIVACY.md) 和 [测试清单](docs/TESTING.md)。
+
+## 反馈与发布
+
+欢迎通过 [GitHub Issues](https://github.com/zilinhero/ZilinVchat/issues) 反馈可复现的问题。请说明设备、Android、微信及 Vector/LSPosed 版本，避免公开个人数据。
+
+- **当前项目版本：v1.0.0**（首次正式公开版本）。
+- 发布前请核对 [Release 检查清单](PUBLIC_RELEASE_CHECKLIST.md)。
+- 本源码包不等同于已签名的 Release APK。
+- **许可证：** 当前未附加 `LICENSE`。发布者仍需完成第三方代码与依赖审查，选定合适许可证；没有许可证不代表任何人都获得了自由修改或再分发的授权。
