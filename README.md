@@ -87,9 +87,7 @@ adb shell am start -n io.github.zilinhero.zilinvchat/.MainActivity
 
 ## 版本与发布 / Release
 
-- **当前项目版本：v1.1.0**。核心倍速功能已真机验证；本次冷启动修正及最终整合版需按测试清单完成回归。
-- 发布前请核对 [Release 检查清单](PUBLIC_RELEASE_CHECKLIST.md)。
-- 本源码包不等同于已签名的 Release APK。
+- **当前项目版本：v1.1.0**。
 - **许可证：** MIT，参见 [LICENSE](LICENSE)。
 
 ---
