@@ -57,7 +57,7 @@ public final class ZilinModule extends XposedModule {
     private volatile boolean[] enabledFeatures = HideSettings.DEFAULTS.clone();
 
     @Override public void onModuleLoaded(ModuleLoadedParam param) {
-        Log.i(TAG, "ZilinVchat v1.0.0: module loaded");
+        Log.i(TAG, "ZilinVchat v1.1.0: module loaded");
         try {
             remotePreferences = getRemotePreferences(HideSettings.REMOTE_GROUP);
             Log.i(TAG, "REMOTE_PREFS_OPEN_OK");
@@ -166,6 +166,14 @@ public final class ZilinModule extends XposedModule {
             final boolean antiRevokeNoticeEnabled=antiRevokeEnabled && noticeEnabled;
             Log.i(TAG,"ANTI_REVOKE_NOTICE_CONFIG enabled="+antiRevokeNoticeEnabled);
             
+            boolean voiceDefaultOn = false;
+            boolean videoDefaultOn = false;
+            try { voiceDefaultOn = PlaybackSpeedSettings.voiceEnabled(remotePreferences); }
+            catch (Throwable t) { Log.w(TAG, "VOICE_DEFAULT_SPEED_CONFIG_READ_FAILED", t); }
+            try { videoDefaultOn = PlaybackSpeedSettings.videoEnabled(remotePreferences); }
+            catch (Throwable t) { Log.w(TAG, "VIDEO_DEFAULT_SPEED_CONFIG_READ_FAILED", t); }
+            if (voiceDefaultOn) installDefaultVoiceSpeed(param.getClassLoader());
+            if (videoDefaultOn) installDefaultVideoSpeed(param.getClassLoader());
             final boolean nativeVoiceEnabled = voiceForwardEnabled;
             if (voiceForwardEnabled) {
                 VoiceRelayNativeForward.init(param.getClassLoader());
@@ -283,6 +291,210 @@ public final class ZilinModule extends XposedModule {
         } catch (Throwable t) {
             Log.e(TAG, "HOOK_FAILED Activity.onPostResume", t);
         }
+    }
+
+    // Default 2x for received chat voice messages.
+    private java.lang.reflect.Field voice5Field(Class<?> c, String name) throws NoSuchFieldException {
+        for (; c != null; c = c.getSuperclass()) {
+            try {
+                java.lang.reflect.Field f = c.getDeclaredField(name);
+                f.setAccessible(true);
+                return f;
+            } catch (NoSuchFieldException ignored) { }
+        }
+        throw new NoSuchFieldException(name);
+    }
+
+    private void installDefaultVoiceSpeed(ClassLoader loader) {
+        try {
+            Class<?> auto5 = Class.forName("com.tencent.mm.ui.chatting.x0", false, loader);
+            Class<?> msg5 = Class.forName("com.tencent.mm.storage.e9", false, loader);
+            Class<?> player5 = Class.forName("com.tencent.mm.modelbase.d1", false, loader);
+            Method start5 = auto5.getDeclaredMethod("H", msg5, boolean.class);
+            Method speed5 = player5.getMethod("o", float.class);
+            Method playing5 = player5.getMethod("isPlaying");
+            Method id5 = msg5.getMethod("getMsgId");
+            java.lang.reflect.Field p5 = voice5Field(auto5, "P");
+            java.lang.reflect.Field i5 = voice5Field(auto5, "i");
+            java.lang.reflect.Field m5 = voice5Field(auto5, "m");
+            java.lang.reflect.Field g5 = voice5Field(auto5, "g");
+            java.lang.reflect.Field send5 = voice5Field(msg5, "field_isSend");
+            hook(start5).intercept(chain -> {
+                Object self5 = chain.getThisObject();
+                Object message5 = chain.getArg(0);
+                Object result5 = chain.proceed();
+                try {
+                    if (self5 == null || message5 == null) return result5;
+                    if (send5.getInt(message5) != 0) { Log.i(TAG, "VOICE_DEFAULT_SPEED SKIP outgoing"); return result5; }
+                    Object native5 = i5.get(self5);
+                    Object current5 = g5.get(self5);
+                    long wanted5 = ((Number) id5.invoke(message5)).longValue();
+                    if (native5 == null || current5 == null || wanted5 <= 0 || m5.getLong(self5) != wanted5 || ((Number) id5.invoke(current5)).longValue() != wanted5) {
+                        Log.i(TAG, "VOICE_DEFAULT_SPEED SKIP current message mismatch"); return result5;
+                    }
+                    boolean active5 = Boolean.TRUE.equals(playing5.invoke(native5));
+                    if (!active5) { Log.i(TAG, "VOICE_DEFAULT_SPEED SKIP not playing"); return result5; }
+                    if (Boolean.TRUE.equals(speed5.invoke(native5, 2.0f))) {
+                        p5.setFloat(self5, 2.0f);
+                        Log.i(TAG, "VOICE_DEFAULT_SPEED APPLIED rate=2.0");
+                    } else Log.i(TAG, "VOICE_DEFAULT_SPEED REJECTED native callback");
+                } catch (Throwable t5) { Log.i(TAG, "VOICE_DEFAULT_SPEED ERROR " + t5.getClass().getSimpleName()); }
+                return result5;
+            });
+            Log.i(TAG, "VOICE_DEFAULT_SPEED INSTALL OK");
+        } catch (Throwable t5) { Log.i(TAG, "VOICE_DEFAULT_SPEED INSTALL " + t5.getClass().getSimpleName() + " " + t5.getMessage()); }
+    }
+
+    /** Chat-gallery speed: wait for the actual current player, not just the UI callback. */
+    private void installDefaultVideoSpeed(ClassLoader loader) {
+        try {
+            Class<?> seek = Class.forName("com.tencent.mm.pluginsdk.ui.tools.RedesignVideoPlayerSeekBarWithSeekbarAnimation", false, loader);
+            Class<?> callback = Class.forName("com.tencent.mm.ui.chatting.gallery.ua", false, loader);
+            Class<?> gallery = Class.forName("com.tencent.mm.ui.chatting.gallery.db", false, loader);
+            Class<?> adapter = Class.forName("com.tencent.mm.ui.chatting.gallery.q1", false, loader);
+            Class<?> page = Class.forName("com.tencent.mm.ui.chatting.gallery.nb", false, loader);
+            Class<?> player = Class.forName("vt4.d", false, loader);
+            Method setter = seek.getDeclaredMethod("setSpeedRatio", float.class);
+            Method apply = callback.getDeclaredMethod("a", float.class);
+            Method currentPage = adapter.getDeclaredMethod("u");
+            Method initialized = player.getMethod("isInitialized");
+            Method playing = player.getMethod("isPlaying");
+            Method rate = player.getMethod("getVideoSpeedRatio");
+            apply.setAccessible(true);
+            currentPage.setAccessible(true);
+            java.lang.reflect.Field callbackField = voice5Field(seek, "R");
+            java.lang.reflect.Field uiRate = voice5Field(seek, "Q");
+            java.lang.reflect.Field callbackGallery = voice5Field(callback, "d");
+            java.lang.reflect.Field callbackBar = voice5Field(callback, "e");
+            java.lang.reflect.Field galleryAdapter = voice5Field(gallery, "d");
+            java.lang.reflect.Field pagePlayer = voice5Field(page, "p");
+            android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+
+            // Main-thread only. One pending request for the selected page; no global player hooks.
+            class Request {
+                final java.lang.ref.WeakReference<View> bar;
+                final long deadline = SystemClock.uptimeMillis() + 15000L;
+                boolean attached;
+                boolean applied;
+                int attempts;
+                Object previousPlayer;
+                Object previousCallback;
+                long readySince;
+                Request(View view) { bar = new java.lang.ref.WeakReference<>(view); }
+            }
+            class State {
+                Request pending;
+                boolean applying;
+                void cancel() { pending = null; }
+                void schedule(View view) {
+                    Request request = new Request(view);
+                    pending = request;
+                    handler.postDelayed(() -> tick(request), 350L);
+                }
+                void retry(Request request) {
+                    if (pending != request) return;
+                    if (SystemClock.uptimeMillis() >= request.deadline) {
+                        cancel();
+                        Log.i(TAG, "VIDEO_DEFAULT_SPEED TIMEOUT player not ready or rate not confirmed");
+                        return;
+                    }
+                    handler.postDelayed(() -> tick(request), 250L);
+                }
+                void tick(Request request) {
+                    if (pending != request) return;
+                    View view = request.bar.get();
+                    if (view == null) { cancel(); return; }
+                    if (!view.isAttachedToWindow()) {
+                        if (request.attached) cancel(); else retry(request);
+                        return;
+                    }
+                    request.attached = true;
+                    if (view.getWindowVisibility() != View.VISIBLE) { cancel(); return; }
+                    try {
+                        Object target = callbackField.get(view);
+                        if (!callback.isInstance(target) || callbackBar.get(target) != view) { retry(request); return; }
+                        Object owner = callbackGallery.get(target);
+                        Object pages = owner == null ? null : galleryAdapter.get(owner);
+                        Object selected = adapter.isInstance(pages) ? currentPage.invoke(pages) : null;
+                        Object nativePlayer = page.isInstance(selected) ? pagePlayer.get(selected) : null;
+                        if (!player.isInstance(nativePlayer)
+                                || !Boolean.TRUE.equals(initialized.invoke(nativePlayer))
+                                || !Boolean.TRUE.equals(playing.invoke(nativePlayer))) {
+                            request.readySince = 0;
+                            retry(request);
+                            return;
+                        }
+                        // A newly selected or replaced player must be stable for one polling interval.
+                        if (request.previousPlayer != nativePlayer || request.previousCallback != target) {
+                            request.previousPlayer = nativePlayer;
+                            request.previousCallback = target;
+                            request.readySince = SystemClock.uptimeMillis();
+                            request.applied = false;
+                            request.attempts = 0;
+                            retry(request);
+                            return;
+                        }
+                        if (request.readySince == 0) {
+                            request.readySince = SystemClock.uptimeMillis();
+                            retry(request);
+                            return;
+                        }
+                        float actual = ((Number) rate.invoke(nativePlayer)).floatValue();
+                        if (request.applied && Math.abs(actual - 2.0f) < 0.01f
+                                && Math.abs(uiRate.getFloat(view) - 2.0f) < 0.01f) {
+                            cancel();
+                            Log.i(TAG, "VIDEO_DEFAULT_SPEED CONFIRMED rate=2.0");
+                            return;
+                        }
+                        if (request.attempts >= 3) {
+                            cancel();
+                            Log.i(TAG, "VIDEO_DEFAULT_SPEED NOT_CONFIRMED");
+                            return;
+                        }
+                        // The native callback updates the player and the speed label together.
+                        request.attempts++;
+                        applying = true;
+                        try { apply.invoke(target, 2.0f); }
+                        finally { applying = false; }
+                        request.applied = true;
+                        Log.i(TAG, "VIDEO_DEFAULT_SPEED APPLIED attempt=" + request.attempts);
+                        retry(request);
+                    } catch (Throwable t) {
+                        applying = false;
+                        cancel();
+                        Log.i(TAG, "VIDEO_DEFAULT_SPEED ERROR " + t.getClass().getSimpleName());
+                    }
+                }
+            }
+            State state = new State();
+            // Cancel before native manual speed changes, even if the first auto request is still waiting.
+            hook(apply).intercept(chain -> {
+                if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper() && !state.applying) {
+                    try {
+                        Request r = state.pending;
+                        if (r != null && callbackBar.get(chain.getThisObject()) == r.bar.get()) state.cancel();
+                    } catch (Throwable ignored) { }
+                }
+                return chain.proceed();
+            });
+            hook(setter).intercept(chain -> {
+                Object self = chain.getThisObject();
+                float requested = ((Number) chain.getArg(0)).floatValue();
+                boolean init = false;
+                if (requested == 1.0f && !state.applying) {
+                    for (StackTraceElement frame : Thread.currentThread().getStackTrace()) {
+                        if (frame.getClassName().equals("com.tencent.mm.ui.chatting.gallery.ImageGalleryUI")
+                                && frame.getMethodName().equals("ga")) { init = true; break; }
+                    }
+                }
+                Object result = chain.proceed();
+                if (init && self instanceof View && android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                    state.schedule((View) self);
+                }
+                return result;
+            });
+            Log.i(TAG, "VIDEO_DEFAULT_SPEED INSTALL OK");
+        } catch (Throwable t) { Log.i(TAG, "VIDEO_DEFAULT_SPEED INSTALL " + t.getClass().getSimpleName() + " " + t.getMessage()); }
     }
 
     /** Capture WeChat's already-open database handle; do not open WCDB ourselves. */

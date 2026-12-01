@@ -76,6 +76,8 @@ public final class ModuleApp extends Application implements XposedServiceHelper.
             editor.putInt(ReadAllSettings.KEY_RIGHT_DP, ReadAllSettings.rightDp(local));
             editor.putInt(ReadAllSettings.KEY_BOTTOM_DP, ReadAllSettings.bottomDp(local));
             editor.putBoolean(VoiceForwardSettings.KEY, VoiceForwardSettings.enabled(local));
+            editor.putBoolean(PlaybackSpeedSettings.KEY_VOICE, PlaybackSpeedSettings.voiceEnabled(local));
+            editor.putBoolean(PlaybackSpeedSettings.KEY_VIDEO, PlaybackSpeedSettings.videoEnabled(local));
             editor.putBoolean(VoiceDurationSpoofSettings.KEY_ENABLED, VoiceDurationSpoofSettings.enabled(local));
             editor.putInt(VoiceDurationSpoofSettings.KEY_SECONDS, VoiceDurationSpoofSettings.seconds(local));
             editor.putBoolean(TypingStatusSettings.KEY, TypingStatusSettings.enabled(local));
@@ -83,6 +85,7 @@ public final class ModuleApp extends Application implements XposedServiceHelper.
             editor.putBoolean(AntiRevokeNoticeSettings.KEY,AntiRevokeNoticeSettings.enabled(local));
             // Remove the obsolete remote key so the framework holds only four settings.
             editor.remove("hide_discover_moments");
+            editor.remove("playback_speed_probe_enabled");
             boolean ok = editor.commit();
             status = ok ? "已同步到框架 · 重启微信后生效" : "同步失败：框架未确认保存";
             Log.i(TAG, "SETTINGS_SYNC " + (ok ? "OK" : "FAILED"));

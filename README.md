@@ -1,4 +1,9 @@
+
 # ZilinVchat
+
+**我的微信我做主 · Make WeChat Yours.**
+
+[![Telegram Group](https://img.shields.io/badge/Telegram-Join%20Community-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/+9wTO1ydSpYJiZmRh)
 
 **ZilinVchat** 是由 [zilinhero](https://github.com/zilinhero) 开发的 Android **微信增强模块**，兼容 **Vector / LSPosed**，基于 **libxposed API 102**。本项目为独立第三方作品，与微信及腾讯无官方关联。
 
@@ -17,7 +22,10 @@
 9. **屏蔽「正在输入」**：阻止发送自己的输入状态。
 10. **防撤回及本地提示**：保留对方尝试撤回的消息，灰色提示紧跟对应的原消息；自己撤回时由微信正常处理。
 
-每项功能可独立开启或关闭。部分设置修改后需彻底结束微信进程并重新打开。
+11. **视频默认2倍速**：打开或切换聊天视频后，等待当前原生播放器就绪并设置2倍速，保留手动调速。
+12. **语音默认2倍速**：收到的语音默认2倍速播放，使用微信原生播放器，支持连续播放。
+
+新增倍速开关默认关闭。每项功能可独立开启或关闭。部分设置修改后需彻底结束微信进程并重新打开。
 
 ## 运行要求
 
@@ -32,8 +40,8 @@ Xposed 模块入口：`io.github.zilinhero.zilinvchat.ZilinModule`
 ## 安装
 
 1. 从本项目的可信 Release 下载正式签名 APK，或通过 Android Studio 自行构建 APK。
-2. 安装 **ZilinVchat**，在 Vector/LSPosed 中启用它，并将作用域设置为**微信 `com.tencent.mm`**。
-3. 打开 ZilinVchat，选择功能并确认设置已经**成功同步到框架**。
+2. 安装 **ZilinVchat**，在 Vector/LSPosed 中启用它，并将作用域设置为 **微信 `com.tencent.mm`**。
+3. 打开 ZilinVchat，选择功能并确认设置已经 **成功同步到框架**。
 4. 强制停止微信后重新打开，验证相应功能。
 
 ### 设置打开了，但微信中没有生效？
@@ -66,11 +74,30 @@ adb shell am start -n io.github.zilinhero.zilinvchat/.MainActivity
 
 详细说明见 [隐私说明](docs/PRIVACY.md) 和 [测试清单](docs/TESTING.md)。
 
-## 反馈与发布
+## 反馈与社区 / Feedback & Community
 
-欢迎通过 [GitHub Issues](https://github.com/zilinhero/ZilinVchat/issues) 反馈可复现的问题。请说明设备、Android、微信及 Vector/LSPosed 版本，避免公开个人数据。
+欢迎加入 ZilinVchat 社区，交流使用体验、讨论功能、反馈兼容性问题及获取项目更新信息。
 
-- **当前项目版本：v1.0.0**（首次正式公开版本）。
+- **Telegram 交流群：** [加入 ZilinVchat Community](https://t.me/+9wTO1ydSpYJiZmRh)
+- **问题反馈：** [GitHub Issues](https://github.com/zilinhero/ZilinVchat/issues)
+- **版本下载：** [GitHub Releases](https://github.com/zilinhero/ZilinVchat/releases)
+- **开发者：** [@zilinhero](https://github.com/zilinhero)
+
+反馈可复现的问题时，请说明设备、Android、微信及 Vector/LSPosed 版本，避免公开个人数据。
+
+## 版本与发布 / Release
+
+- **当前项目版本：v1.1.0**。核心倍速功能已真机验证；本次冷启动修正及最终整合版需按测试清单完成回归。
 - 发布前请核对 [Release 检查清单](PUBLIC_RELEASE_CHECKLIST.md)。
 - 本源码包不等同于已签名的 Release APK。
-- **许可证：** 当前未附加 `LICENSE`。发布者仍需完成第三方代码与依赖审查，选定合适许可证；没有许可证不代表任何人都获得了自由修改或再分发的授权。
+- **许可证：** MIT，参见 [LICENSE](LICENSE)。
+
+---
+
+## 支持开发 / Support
+
+开发不易，欢迎打赏。完全自愿，不影响任何功能。
+
+<img src="app/src/main/res/drawable-nodpi/donate_wechat.jpg" width="220" alt="微信收款码">
+
+**ZilinVchat — Make WeChat Yours.**

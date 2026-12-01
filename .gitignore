@@ -23,3 +23,15 @@ keystore.properties
 .DS_Store
 Thumbs.db
 .vscode/
+
+
+# Release build artifacts
+/app/release/
+*.apk
+*.aab
+
+# Signing keys and credentials
+*.jks
+*.keystore
+keystore.properties
+local.properties

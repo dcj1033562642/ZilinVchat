@@ -45,7 +45,7 @@ public final class MainActivity extends Activity {
 
         TextView brand = makeText("ZilinVchat", 27, INK, Typeface.BOLD);
         base.addView(brand);
-        TextView summary = makeText("微信增强 · v1.0.0", 13, SUBTLE, Typeface.NORMAL);
+        TextView summary = makeText("微信增强 · v1.1.0", 13, SUBTLE, Typeface.NORMAL);
         summary.setPadding(0, dp(4), 0, dp(25));
         base.addView(summary);
 
@@ -362,6 +362,54 @@ public final class MainActivity extends Activity {
         });
         readTuning.addView(resetRead, new LinearLayout.LayoutParams(-1, -2));
 
+        // Independent default playback speed preferences.
+        TextView speedSection = makeText("播放增强", 19, INK, Typeface.BOLD);
+        speedSection.setPadding(0, dp(27), 0, dp(10));
+        base.addView(speedSection);
+        LinearLayout voiceRateCard = new LinearLayout(this);
+        voiceRateCard.setGravity(Gravity.CENTER_VERTICAL);
+        voiceRateCard.setPadding(dp(15), dp(16), dp(13), dp(16));
+        voiceRateCard.setBackground(makeBg(Color.WHITE, dp(15)));
+        LinearLayout voiceRateLabels = new LinearLayout(this);
+        voiceRateLabels.setOrientation(LinearLayout.VERTICAL);
+        voiceRateLabels.addView(makeText("语音默认2倍速", 17, INK, Typeface.NORMAL));
+        TextView voiceRateHint = makeText("收到的语音默认2倍速播放。", 12, SUBTLE, Typeface.NORMAL);
+        voiceRateHint.setPadding(0, dp(3), 0, 0);
+        voiceRateLabels.addView(voiceRateHint);
+        voiceRateCard.addView(voiceRateLabels, new LinearLayout.LayoutParams(0, -2, 1));
+        Switch voiceRateSwitch = new Switch(this);
+        voiceRateSwitch.setContentDescription("语音默认2倍速");
+        voiceRateSwitch.setChecked(PlaybackSpeedSettings.voiceEnabled(prefs));
+        voiceRateSwitch.setThumbTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+        voiceRateSwitch.setOnCheckedChangeListener((v, enabled) -> {
+            prefs.edit().putBoolean(PlaybackSpeedSettings.KEY_VOICE, enabled).apply();
+            ((ModuleApp) getApplication()).sync();
+        });
+        voiceRateCard.addView(voiceRateSwitch);
+        voiceRateCard.setOnClickListener(v -> voiceRateSwitch.setChecked(!voiceRateSwitch.isChecked()));
+        base.addView(voiceRateCard, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout videoRateCard = new LinearLayout(this);
+        videoRateCard.setGravity(Gravity.CENTER_VERTICAL);
+        videoRateCard.setPadding(dp(15), dp(16), dp(13), dp(16));
+        videoRateCard.setBackground(makeBg(Color.WHITE, dp(15)));
+        LinearLayout videoRateLabels = new LinearLayout(this);
+        videoRateLabels.setOrientation(LinearLayout.VERTICAL);
+        videoRateLabels.addView(makeText("视频默认2倍速", 17, INK, Typeface.NORMAL));
+        TextView videoRateHint = makeText("聊天视频默认2倍速，保留手动调速。", 12, SUBTLE, Typeface.NORMAL);
+        videoRateHint.setPadding(0, dp(3), 0, 0);
+        videoRateLabels.addView(videoRateHint);
+        videoRateCard.addView(videoRateLabels, new LinearLayout.LayoutParams(0, -2, 1));
+        Switch videoRateSwitch = new Switch(this);
+        videoRateSwitch.setContentDescription("视频默认2倍速");
+        videoRateSwitch.setChecked(PlaybackSpeedSettings.videoEnabled(prefs));
+        videoRateSwitch.setThumbTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+        videoRateSwitch.setOnCheckedChangeListener((v, enabled) -> {
+            prefs.edit().putBoolean(PlaybackSpeedSettings.KEY_VIDEO, enabled).apply();
+            ((ModuleApp) getApplication()).sync();
+        });
+        videoRateCard.addView(videoRateSwitch);
+        videoRateCard.setOnClickListener(v -> videoRateSwitch.setChecked(!videoRateSwitch.isChecked()));
+        base.addView(videoRateCard, new LinearLayout.LayoutParams(-1, -2));
         TextView voiceSection = makeText("语音转发 · 原生链路接入", 19, INK, Typeface.BOLD);
         voiceSection.setPadding(0, dp(27), 0, dp(10));
         base.addView(voiceSection);
@@ -550,6 +598,47 @@ public final class MainActivity extends Activity {
         instructions.setLineSpacing(dp(5), 1.0f);
         instructions.setPadding(0, dp(20), 0, 0);
         base.addView(instructions);
+
+        // Optional support; the original QR code is bundled as an offline resource.
+        LinearLayout support = new LinearLayout(this);
+        support.setOrientation(LinearLayout.VERTICAL);
+        support.setGravity(Gravity.CENTER_HORIZONTAL);
+        support.setPadding(dp(16), dp(24), dp(16), dp(20));
+        support.setBackground(makeBg(Color.WHITE, dp(15)));
+        LinearLayout.LayoutParams supportParams = new LinearLayout.LayoutParams(-1, -2);
+        supportParams.topMargin = dp(28);
+        base.addView(support, supportParams);
+        TextView motto = makeText("我的微信我做主", 21, INK, Typeface.BOLD);
+        motto.setGravity(Gravity.CENTER);
+        support.addView(motto);
+        TextView englishMotto = makeText("Make WeChat Yours.", 15, SUBTLE, Typeface.NORMAL);
+        englishMotto.setGravity(Gravity.CENTER);
+        englishMotto.setPadding(0, dp(5), 0, dp(16));
+        support.addView(englishMotto);
+        TextView donate = makeText("开发不易，欢迎打赏。", 15, INK, Typeface.NORMAL);
+        donate.setGravity(Gravity.CENTER);
+        support.addView(donate);
+        android.widget.ImageView qr = new android.widget.ImageView(this);
+        qr.setImageResource(R.drawable.donate_wechat);
+        qr.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        qr.setAdjustViewBounds(true);
+        qr.setContentDescription("微信收款码，点击放大");
+        LinearLayout.LayoutParams qrParams = new LinearLayout.LayoutParams(dp(204), -2);
+        qrParams.topMargin = dp(14);
+        support.addView(qr, qrParams);
+        qr.setOnClickListener(v -> {
+            android.widget.ImageView full = new android.widget.ImageView(this);
+            full.setImageResource(R.drawable.donate_wechat);
+            full.setAdjustViewBounds(true);
+            full.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            full.setContentDescription("微信收款码");
+            new android.app.AlertDialog.Builder(this).setTitle("微信打赏")
+                    .setView(full).setPositiveButton("关闭", null).show();
+        });
+        TextView supportHint = makeText("点击放大 · 可截图后使用微信扫一扫\n自愿打赏，不影响任何功能。", 12, SUBTLE, Typeface.NORMAL);
+        supportHint.setGravity(Gravity.CENTER);
+        supportHint.setPadding(0, dp(12), 0, 0);
+        support.addView(supportHint);
 
         setContentView(scroll);
     }
