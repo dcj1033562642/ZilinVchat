@@ -4,6 +4,7 @@
 **我的微信我做主 · Make WeChat Yours.**
 
 [![Telegram Group](https://img.shields.io/badge/Telegram-Join%20Community-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/+9wTO1ydSpYJiZmRh)
+![Downloads](https://img.shields.io/github/downloads/zilinhero/ZilinVchat/total)
 
 **ZilinVchat** 是由 [zilinhero](https://github.com/zilinhero) 开发的 Android **微信增强模块**，兼容 **Vector / LSPosed**，基于 **libxposed API 102**。本项目为独立第三方作品，与微信及腾讯无官方关联。
 
