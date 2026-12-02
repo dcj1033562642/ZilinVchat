@@ -3,7 +3,7 @@
 
 **我的微信我做主 · Make WeChat Yours.**
 
-[![Telegram Group](https://img.shields.io/badge/Telegram-Join%20Community-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/+9wTO1ydSpYJiZmRh)
+[![Telegram Group](https://img.shields.io/badge/Telegram-Join%20Community-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/zilinvchat)
 [![Downloads](https://img.shields.io/github/downloads/zilinhero/ZilinVchat/total?style=for-the-badge&logo=github&logoColor=white&color=2EA44F)](https://github.com/zilinhero/ZilinVchat/releases)
 
 **ZilinVchat** 是由 [zilinhero](https://github.com/zilinhero) 开发的 Android **微信增强模块**，兼容 **Vector / LSPosed**，基于 **libxposed API 102**。本项目为独立第三方作品，与微信及腾讯无官方关联。
@@ -79,7 +79,7 @@ adb shell am start -n io.github.zilinhero.zilinvchat/.MainActivity
 
 欢迎加入 ZilinVchat 社区，交流使用体验、讨论功能、反馈兼容性问题及获取项目更新信息。
 
-- **Telegram 交流群：** [加入 ZilinVchat Community](https://t.me/+9wTO1ydSpYJiZmRh)
+- **Telegram 交流群：** [加入 ZilinVchat Community](https://t.me/zilinvchat)
 - **问题反馈：** [GitHub Issues](https://github.com/zilinhero/ZilinVchat/issues)
 - **版本下载：** [GitHub Releases](https://github.com/zilinhero/ZilinVchat/releases)
 - **开发者：** [@zilinhero](https://github.com/zilinhero)
