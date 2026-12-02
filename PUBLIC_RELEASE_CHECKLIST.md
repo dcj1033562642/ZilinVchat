@@ -1,11 +1,11 @@
-# ZilinVchat v1.3.0 — GitHub Release 检查清单
+# ZilinVchat v1.4.0 — GitHub Release 检查清单
 
 仓库：`zilinhero/ZilinVchat`  
 应用 ID：`io.github.zilinhero.zilinvchat`  
-Release Tag：`v1.3.0`
+Release Tag：`v1.4.0`
 
 - [ ] 在 Android Studio 完整编译 Release APK；核对 `applicationId`、`versionName`、`versionCode` 和 Xposed 入口。
-- [ ] 用正式包名与正式签名安装并完成 [十九项功能回归](docs/TESTING.md)。
+- [ ] 用正式包名与正式签名安装并完成 [二十项功能回归](docs/TESTING.md)。
 - [ ] 确认 Vector/LSPosed 能加载模块，设置可以跨进程同步，微信冷启动后生效。
 - [ ] 用长期保留的正式签名密钥签署 APK，并安全备份密钥文件和口令。
 - [ ] 审查依赖及第三方代码许可证，确认现有 MIT `LICENSE` 文件。
@@ -30,7 +30,7 @@ Release Tag：`v1.3.0`
 
 - [ ] 完成聊天列表美化六项功能、组合、恢复默认和冷启动回归，见 [测试清单](docs/TESTING.md)。
 - [ ] 确认浅色模式置顶背景统一；深色模式不修改原生背景。
-- [ ] 核对设置页及 APK 版本显示为 v1.3.0，versionCode=4。
+- [ ] 核对设置页及 APK 版本显示为 v1.4.0，versionCode=11。
 
 ## v1.3.0 聊天记录导出回归
 
@@ -42,3 +42,8 @@ Release Tag：`v1.3.0`
 - [ ] 其他功能不受影响，同签名升级保留设置。
 
 Phase 6 已由开发者完成六项真机验收。超大历史压力测试按开发者决定略过；账号切换隔离未专项验收。正式签名 APK 仍需构建及验证。
+
+## v1.4.0 重要会话提醒回归
+
+- [ ] 完成 [重要会话提醒专项回归](docs/TESTING.md#v140-重要会话提醒回归)，确认实时设置、名单保留及后台停止逻辑。
+- [ ] 发布说明保留系统休眠、微信进程终止、未专项验证账号切换等限制。

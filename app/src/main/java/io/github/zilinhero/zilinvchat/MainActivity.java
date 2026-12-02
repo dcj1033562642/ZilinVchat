@@ -45,7 +45,7 @@ public final class MainActivity extends Activity {
 
         TextView brand = makeText("ZilinVchat", 27, INK, Typeface.BOLD);
         base.addView(brand);
-        TextView summary = makeText("微信增强 · v1.3.0", 13, SUBTLE, Typeface.NORMAL);
+        TextView summary = makeText("微信增强 · v1.4.0", 13, SUBTLE, Typeface.NORMAL);
         summary.setPadding(0, dp(4), 0, dp(25));
         base.addView(summary);
 
@@ -657,6 +657,8 @@ public final class MainActivity extends Activity {
         exportCard.addView(exportSwitch);
         exportCard.setOnClickListener(v -> exportSwitch.setChecked(!exportSwitch.isChecked()));
         base.addView(exportCard, new LinearLayout.LayoutParams(-1,-2));
+
+        PriorityChatPanel.append(this,base,prefs);
 
         connection = makeText("正在连接框架服务…", 13, SUBTLE, Typeface.NORMAL);
         connection.setPadding(0, dp(22), 0, dp(11));

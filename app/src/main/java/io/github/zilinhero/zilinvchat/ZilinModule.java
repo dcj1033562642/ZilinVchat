@@ -57,7 +57,7 @@ public final class ZilinModule extends XposedModule {
     private volatile boolean[] enabledFeatures = HideSettings.DEFAULTS.clone();
 
     @Override public void onModuleLoaded(ModuleLoadedParam param) {
-        Log.i(TAG, "ZilinVchat v1.3.0 loaded");
+        Log.i(TAG, "ZilinVchat v1.4.0 loaded");
         try {
             remotePreferences = getRemotePreferences(HideSettings.REMOTE_GROUP);
             Log.i(TAG, "REMOTE_PREFS_OPEN_OK");
@@ -196,8 +196,10 @@ public final class ZilinModule extends XposedModule {
             catch (Throwable t) { Log.w(ChatExportHook.TAG, "CONFIG_FAILED kind=" + t.getClass().getSimpleName()); }
             final boolean chatExportProbe = WECHAT.equals(android.app.Application.getProcessName()) && probeRequested;
             Log.i(ChatExportHook.TAG, "CONFIG enabled=" + chatExportProbe);
-            if (readAllEnabled || antiRevokeEnabled || chatExportProbe)
-                installSharedDatabaseCapture(param.getClassLoader(), readAllEnabled, antiRevokeEnabled, chatExportProbe);
+            final boolean priorityUi = WECHAT.equals(android.app.Application.getProcessName());
+
+            if (readAllEnabled || antiRevokeEnabled || chatExportProbe || priorityUi)
+                installSharedDatabaseCapture(param.getClassLoader(), readAllEnabled, antiRevokeEnabled, chatExportProbe, priorityUi);
             if (readAllEnabled) installReadAllNativeStorageHooks(param.getClassLoader());
 
             if (WECHAT.equals(android.app.Application.getProcessName())) try {
@@ -281,8 +283,10 @@ public final class ZilinModule extends XposedModule {
                 try {
                     Activity activity = (Activity) chain.getThisObject();
                     if (WECHAT.equals(activity.getPackageName())) {
-                        if (chatExportProbe) {
-                            try { ChatExportHook.onResumed(activity); }
+                        if (priorityUi) try { PriorityChatReminder.init(activity, remotePreferences); }
+                        catch (Throwable t) { Log.w(PriorityChatUi.TAG,"ENGINE_INIT_FAILED kind="+t.getClass().getSimpleName()); }
+                        if (chatExportProbe || priorityUi) {
+                            try { ChatExportHook.onResumed(activity, chatExportProbe, priorityUi); }
                             catch (Throwable t) { Log.w(ChatExportHook.TAG, "UI_FAILED kind=" + t.getClass().getSimpleName()); }
                         }
                         if (activity.getClass().getName().contains("LauncherUI")) {
@@ -565,17 +569,19 @@ public final class ZilinModule extends XposedModule {
     }
 
     /** Capture WeChat's already-open database handle; do not open WCDB ourselves. */
-    private void installSharedDatabaseCapture(ClassLoader loader, boolean readAll, boolean revokeNotice, boolean exportProbe) {
+    private void installSharedDatabaseCapture(ClassLoader loader, boolean readAll, boolean revokeNotice, boolean exportProbe, boolean priorityStore) {
         try {
             Class<?> wcdb = Class.forName("com.tencent.wcdb.database.SQLiteDatabase", false, loader);
             int installed = 0;
             for (Method m : wcdb.getDeclaredMethods()) {
                 String name = m.getName();
                 if (!(name.equals("query") || name.startsWith("rawQuery") || name.equals("update")
-                        || name.equals("updateWithOnConflict") || name.equals("execSQL"))) continue;
+                        || name.equals("updateWithOnConflict") || name.equals("execSQL")
+                        || (priorityStore && (name.equals("insert") || name.equals("insertWithOnConflict")
+                        || name.equals("replace") || name.equals("replaceOrThrow") || name.equals("delete"))))) continue;
                 if (java.lang.reflect.Modifier.isStatic(m.getModifiers())) continue;
                 final boolean queryMethod = name.equals("query") || name.startsWith("rawQuery");
-                if (!readAll && !revokeNotice && !queryMethod) continue;
+                if (!readAll && !revokeNotice && !priorityStore && !queryMethod) continue;
                 boolean hasString = false;
                 for (Class<?> type : m.getParameterTypes()) if (type == String.class) { hasString = true; break; }
                 if (!hasString) continue;
@@ -584,8 +590,19 @@ public final class ZilinModule extends XposedModule {
                     hook(m).intercept(chain -> {
                         Object result = chain.proceed();
                         try {
+                            if (PriorityChatReminder.isOwnQuery()) return result;
+                            if (priorityStore && queryMethod) PriorityChatStore.capture(chain.getThisObject());
                             if (exportProbe && queryMethod) ChatExportHook.capture(chain.getThisObject());
-                            if (!readAll && !revokeNotice) return result;
+                            if (priorityStore && !queryMethod) {
+                                for (int i=0;i<argc;i++) {
+                                    Object arg=chain.getArg(i);
+                                    if (arg instanceof String && ((String)arg).toLowerCase(java.util.Locale.ROOT).contains("rconversation")) {
+                                        PriorityChatStore.capture(chain.getThisObject());
+                                        PriorityChatReminder.signal(); break;
+                                    }
+                                }
+                            }
+                            if ((!readAll && !revokeNotice) || (!queryMethod && !name.equals("update") && !name.equals("updateWithOnConflict") && !name.equals("execSQL"))) return result;
                             Object[] args = new Object[argc];
                             for (int i=0; i<argc; i++) args[i] = chain.getArg(i);
                             if (readAll) {

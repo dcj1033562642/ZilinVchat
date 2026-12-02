@@ -130,7 +130,7 @@ final class ChatExportHook {
             throw new SourceUnavailable(false);
     }
 
-    static void onResumed(Activity activity) {
+    static void onResumed(Activity activity, boolean exportEnabled, boolean priorityEnabled) {
         String name = activity.getClass().getName();
         boolean group = name.equals("com.tencent.mm.chatroom.ui.ChatroomInfoUI");
         if (!group && !name.equals("com.tencent.mm.ui.SingleChatInfoUI")) return;
@@ -141,17 +141,32 @@ final class ChatExportHook {
             // ListView may detach an off-screen footer. Track the list rather than
             // searching the visible view tree, which would add duplicate footers.
             synchronized (footerLists) {
-                if (footerLists.containsKey(list)) return;
+                if (footerLists.containsKey(list)) { if(priorityEnabled)PriorityChatUi.refresh(activity,list.findViewWithTag("zilinvchat_priority_chat_switch"),group); return; }
                 LinearLayout row = new LinearLayout(activity);
                 row.setOrientation(LinearLayout.VERTICAL);
                 // Native full-width preference row, not an Android system Button.
                 // Keep the working footer mount and isolate the export click from the host adapter.
                 row.setPadding(0, dp(activity, 8), 0, dp(activity, 16));
-                View entry = createNativeExportRow(activity, list);
-                entry.setTag(UI_TAG);
-                row.addView(entry, new LinearLayout.LayoutParams(-1, -2));
-                entry.setOnClickListener(v -> start(activity, group));
-                entry.setFocusable(true);
+                if (exportEnabled) {
+                    try {
+                        View entry = createNativeExportRow(activity, list);
+                        entry.setTag(UI_TAG);
+                        row.addView(entry, new LinearLayout.LayoutParams(-1, -2));
+                        entry.setOnClickListener(v -> start(activity, group));
+                        entry.setFocusable(true);
+                    } catch (Throwable t) {
+                        Log.w(TAG, "UI_SKIPPED group=" + group + " kind=" + kind(t));
+                    }
+                }
+                if (priorityEnabled) {
+                    try {
+                        View priority = PriorityChatUi.create(activity, list, group);
+                        row.addView(priority, new LinearLayout.LayoutParams(-1, -2));
+                    } catch (Throwable t) {
+                        Log.w(PriorityChatUi.TAG, "UI_SKIPPED group=" + group + " kind=" + kind(t));
+                    }
+                }
+                if (row.getChildCount() == 0) return;
                 list.addFooterView(row, null, false);
                 footerLists.put(list, Boolean.TRUE);
             }
@@ -159,7 +174,7 @@ final class ChatExportHook {
             Log.w(TAG, "UI_SKIPPED group=" + group + " kind=" + kind(t));
             return;
         }
-        Log.i(TAG, "UI_READY group=" + group + " style=native_preference");
+        if (exportEnabled) Log.i(TAG, "FOOTER_READY group=" + group);
     }
 
     /** Use the same host resource as "Search chat history" / "Chat background".
