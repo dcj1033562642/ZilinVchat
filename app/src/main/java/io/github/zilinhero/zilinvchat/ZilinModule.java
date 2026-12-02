@@ -57,7 +57,7 @@ public final class ZilinModule extends XposedModule {
     private volatile boolean[] enabledFeatures = HideSettings.DEFAULTS.clone();
 
     @Override public void onModuleLoaded(ModuleLoadedParam param) {
-        Log.i(TAG, "ZilinVchat v1.2.0 loaded");
+        Log.i(TAG, "ZilinVchat v1.3.0 loaded");
         try {
             remotePreferences = getRemotePreferences(HideSettings.REMOTE_GROUP);
             Log.i(TAG, "REMOTE_PREFS_OPEN_OK");
@@ -191,8 +191,13 @@ public final class ZilinModule extends XposedModule {
             
             // Direction checking needs the original message's isSend even when
             // the separate native recall-notice option is disabled.
-            if (readAllEnabled || antiRevokeEnabled)
-                installSharedDatabaseCapture(param.getClassLoader(), readAllEnabled, antiRevokeEnabled);
+            boolean probeRequested = false;
+            try { probeRequested = ChatExportHook.enabled(remotePreferences); }
+            catch (Throwable t) { Log.w(ChatExportHook.TAG, "CONFIG_FAILED kind=" + t.getClass().getSimpleName()); }
+            final boolean chatExportProbe = WECHAT.equals(android.app.Application.getProcessName()) && probeRequested;
+            Log.i(ChatExportHook.TAG, "CONFIG enabled=" + chatExportProbe);
+            if (readAllEnabled || antiRevokeEnabled || chatExportProbe)
+                installSharedDatabaseCapture(param.getClassLoader(), readAllEnabled, antiRevokeEnabled, chatExportProbe);
             if (readAllEnabled) installReadAllNativeStorageHooks(param.getClassLoader());
 
             if (WECHAT.equals(android.app.Application.getProcessName())) try {
@@ -276,6 +281,10 @@ public final class ZilinModule extends XposedModule {
                 try {
                     Activity activity = (Activity) chain.getThisObject();
                     if (WECHAT.equals(activity.getPackageName())) {
+                        if (chatExportProbe) {
+                            try { ChatExportHook.onResumed(activity); }
+                            catch (Throwable t) { Log.w(ChatExportHook.TAG, "UI_FAILED kind=" + t.getClass().getSimpleName()); }
+                        }
                         if (activity.getClass().getName().contains("LauncherUI")) {
                             if (hideAny) observe(activity);
                             if (floatingNavEnabled) FloatingNavHook.onLauncherResumed(activity, floatingScalePercent, floatingAlphaPercent);
@@ -556,7 +565,7 @@ public final class ZilinModule extends XposedModule {
     }
 
     /** Capture WeChat's already-open database handle; do not open WCDB ourselves. */
-    private void installSharedDatabaseCapture(ClassLoader loader, boolean readAll, boolean revokeNotice) {
+    private void installSharedDatabaseCapture(ClassLoader loader, boolean readAll, boolean revokeNotice, boolean exportProbe) {
         try {
             Class<?> wcdb = Class.forName("com.tencent.wcdb.database.SQLiteDatabase", false, loader);
             int installed = 0;
@@ -565,6 +574,8 @@ public final class ZilinModule extends XposedModule {
                 if (!(name.equals("query") || name.startsWith("rawQuery") || name.equals("update")
                         || name.equals("updateWithOnConflict") || name.equals("execSQL"))) continue;
                 if (java.lang.reflect.Modifier.isStatic(m.getModifiers())) continue;
+                final boolean queryMethod = name.equals("query") || name.startsWith("rawQuery");
+                if (!readAll && !revokeNotice && !queryMethod) continue;
                 boolean hasString = false;
                 for (Class<?> type : m.getParameterTypes()) if (type == String.class) { hasString = true; break; }
                 if (!hasString) continue;
@@ -573,6 +584,8 @@ public final class ZilinModule extends XposedModule {
                     hook(m).intercept(chain -> {
                         Object result = chain.proceed();
                         try {
+                            if (exportProbe && queryMethod) ChatExportHook.capture(chain.getThisObject());
+                            if (!readAll && !revokeNotice) return result;
                             Object[] args = new Object[argc];
                             for (int i=0; i<argc; i++) args[i] = chain.getArg(i);
                             if (readAll) {

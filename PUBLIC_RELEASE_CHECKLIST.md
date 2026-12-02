@@ -1,11 +1,11 @@
-# ZilinVchat v1.2.0 — GitHub Release 检查清单
+# ZilinVchat v1.3.0 — GitHub Release 检查清单
 
 仓库：`zilinhero/ZilinVchat`  
 应用 ID：`io.github.zilinhero.zilinvchat`  
-Release Tag：`v1.2.0`
+Release Tag：`v1.3.0`
 
 - [ ] 在 Android Studio 完整编译 Release APK；核对 `applicationId`、`versionName`、`versionCode` 和 Xposed 入口。
-- [ ] 用正式包名与正式签名安装并完成 [十八项功能回归](docs/TESTING.md)。
+- [ ] 用正式包名与正式签名安装并完成 [十九项功能回归](docs/TESTING.md)。
 - [ ] 确认 Vector/LSPosed 能加载模块，设置可以跨进程同步，微信冷启动后生效。
 - [ ] 用长期保留的正式签名密钥签署 APK，并安全备份密钥文件和口令。
 - [ ] 审查依赖及第三方代码许可证，确认现有 MIT `LICENSE` 文件。
@@ -30,4 +30,15 @@ Release Tag：`v1.2.0`
 
 - [ ] 完成聊天列表美化六项功能、组合、恢复默认和冷启动回归，见 [测试清单](docs/TESTING.md)。
 - [ ] 确认浅色模式置顶背景统一；深色模式不修改原生背景。
-- [ ] 核对设置页及 APK 版本显示为 v1.2.0，versionCode=3。
+- [ ] 核对设置页及 APK 版本显示为 v1.3.0，versionCode=4。
+
+## v1.3.0 聊天记录导出回归
+
+- [ ] 开关默认关闭，开启同步并重启微信后在好友及群聊信息页底部显示入口，关闭后消失。
+- [ ] 深浅色主题原生行显示正常，多次进入页面不重复添加。
+- [ ] 全部历史、最近 7/30/90 天、最近一年及自定义日期筛选正确；仅文字模式排除非文字消息。
+- [ ] 导出到 Download，消息数、顺序、内容及文件名正确，同名文件不覆盖；完成后仅提示结果。
+- [ ] 无匹配消息不生成文件；失败或取消清理未完成文件；微信冷启动及重复导出正常。
+- [ ] 其他功能不受影响，同签名升级保留设置。
+
+Phase 6 已由开发者完成六项真机验收。超大历史压力测试按开发者决定略过；账号切换隔离未专项验收。正式签名 APK 仍需构建及验证。

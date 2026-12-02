@@ -45,7 +45,7 @@ public final class MainActivity extends Activity {
 
         TextView brand = makeText("ZilinVchat", 27, INK, Typeface.BOLD);
         base.addView(brand);
-        TextView summary = makeText("微信增强 · v1.2.0", 13, SUBTLE, Typeface.NORMAL);
+        TextView summary = makeText("微信增强 · v1.3.0", 13, SUBTLE, Typeface.NORMAL);
         summary.setPadding(0, dp(4), 0, dp(25));
         base.addView(summary);
 
@@ -633,6 +633,30 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(-1,-2);
         np.topMargin=dp(6);
         base.addView(noticeCard,np);
+
+        TextView exportSection = makeText("聊天记录导出", 19, INK, Typeface.BOLD);
+        exportSection.setPadding(0, dp(27), 0, dp(10));
+        base.addView(exportSection);
+        LinearLayout exportCard = new LinearLayout(this);
+        exportCard.setGravity(Gravity.CENTER_VERTICAL);
+        exportCard.setPadding(dp(15), dp(16), dp(13), dp(16));
+        exportCard.setBackground(makeBg(Color.WHITE, dp(15)));
+        LinearLayout exportLabels = new LinearLayout(this);
+        exportLabels.setOrientation(LinearLayout.VERTICAL);
+        exportLabels.addView(makeText("聊天记录导出", 17, INK, Typeface.NORMAL));
+        exportLabels.addView(makeText("启用后重启微信，在好友或群聊信息页面底部导出 TXT，可选择时间范围和消息范围，固定保存至 Download。", 12, SUBTLE, Typeface.NORMAL));
+        exportCard.addView(exportLabels, new LinearLayout.LayoutParams(0, -2, 1));
+        Switch exportSwitch = new Switch(this);
+        exportSwitch.setContentDescription("聊天记录导出");
+        exportSwitch.setChecked(ChatExportHook.enabled(prefs));
+        exportSwitch.setThumbTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+        exportSwitch.setOnCheckedChangeListener((v, enabled) -> {
+            prefs.edit().putBoolean(ChatExportHook.KEY, enabled).apply();
+            ((ModuleApp)getApplication()).sync();
+        });
+        exportCard.addView(exportSwitch);
+        exportCard.setOnClickListener(v -> exportSwitch.setChecked(!exportSwitch.isChecked()));
+        base.addView(exportCard, new LinearLayout.LayoutParams(-1,-2));
 
         connection = makeText("正在连接框架服务…", 13, SUBTLE, Typeface.NORMAL);
         connection.setPadding(0, dp(22), 0, dp(11));
