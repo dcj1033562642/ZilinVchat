@@ -87,6 +87,7 @@ adb shell am start -n io.github.zilinhero.zilinvchat/.MainActivity
 欢迎加入 ZilinVchat 社区，交流使用体验、讨论功能、反馈兼容性问题及获取项目更新信息。
 
 - **Telegram 交流群：** [加入 ZilinVchat Community](https://t.me/zilinvchat)
+- **QQ 群：** 186569587（[点击加入群聊](https://qun.qq.com/universal-share/share?ac=1&authKey=NUG3h2OBiG0g%2FCDy5FelL1X2njVsBcDu4bQ3qpryiurLFc4D7nwn3cKCFQccorQa&busi_data=eyJncm91cENvZGUiOiIxODY1Njk1ODciLCJ0b2tlbiI6IkVSSTNhOXV6endHV2lsamY4K3dGQUlOYzRxOEhJS3lqVHpxZkxFTW9EWmFaMjQ4djU4aXZZZy83WEtwMWFxV0kiLCJ1aW4iOiI5MDUyMzg4MzkifQ%3D%3D&data=UygWKvkWJdcBXIncyQiLrJhY8VMP5F5wbVpC2H9vng-YL-3xeeVmS9xnVVwd2qaN3Od917w1okO8HABtwT4Jgg&svctype=4&tempid=h5_group_info)）
 - **问题反馈：** [GitHub Issues](https://github.com/zilinhero/ZilinVchat/issues)
 - **版本下载：** [GitHub Releases](https://github.com/zilinhero/ZilinVchat/releases)
 - **开发者：** [@zilinhero](https://github.com/zilinhero)
