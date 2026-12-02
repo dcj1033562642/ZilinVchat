@@ -1,11 +1,11 @@
-# ZilinVchat v1.1.0 — GitHub Release 检查清单
+# ZilinVchat v1.2.0 — GitHub Release 检查清单
 
 仓库：`zilinhero/ZilinVchat`  
 应用 ID：`io.github.zilinhero.zilinvchat`  
-Release Tag：`v1.1.0`
+Release Tag：`v1.2.0`
 
 - [ ] 在 Android Studio 完整编译 Release APK；核对 `applicationId`、`versionName`、`versionCode` 和 Xposed 入口。
-- [ ] 用正式包名与正式签名安装并完成 [十二项功能回归](docs/TESTING.md)。
+- [ ] 用正式包名与正式签名安装并完成 [十八项功能回归](docs/TESTING.md)。
 - [ ] 确认 Vector/LSPosed 能加载模块，设置可以跨进程同步，微信冷启动后生效。
 - [ ] 用长期保留的正式签名密钥签署 APK，并安全备份密钥文件和口令。
 - [ ] 审查依赖及第三方代码许可证，确认现有 MIT `LICENSE` 文件。
@@ -25,3 +25,9 @@ Release Tag：`v1.1.0`
 - [ ] 收到的语音、连续播放、手动恢复原速、自己发送的语音。
 - [ ] 微信收款码原图显示、点击放大及截图扫码，确认收款人。
 - [ ] 同签名覆盖升级，旧设置保留，原十项功能正常。
+
+## v1.2.0 专项回归
+
+- [ ] 完成聊天列表美化六项功能、组合、恢复默认和冷启动回归，见 [测试清单](docs/TESTING.md)。
+- [ ] 确认浅色模式置顶背景统一；深色模式不修改原生背景。
+- [ ] 核对设置页及 APK 版本显示为 v1.2.0，versionCode=3。

@@ -45,7 +45,7 @@ public final class MainActivity extends Activity {
 
         TextView brand = makeText("ZilinVchat", 27, INK, Typeface.BOLD);
         base.addView(brand);
-        TextView summary = makeText("微信增强 · v1.1.0", 13, SUBTLE, Typeface.NORMAL);
+        TextView summary = makeText("微信增强 · v1.2.0", 13, SUBTLE, Typeface.NORMAL);
         summary.setPadding(0, dp(4), 0, dp(25));
         base.addView(summary);
 
@@ -361,6 +361,56 @@ public final class MainActivity extends Activity {
             Toast.makeText(this, synced ? "已恢复默认；重启微信生效" : "已保存默认值，等待框架同步", Toast.LENGTH_SHORT).show();
         });
         readTuning.addView(resetRead, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView chatSection = makeText("聊天列表美化", 19, INK, Typeface.BOLD);
+        chatSection.setPadding(0, dp(27), 0, dp(10));
+        base.addView(chatSection);
+        LinearLayout chatCard = new LinearLayout(this);
+        chatCard.setOrientation(LinearLayout.VERTICAL);
+        chatCard.setBackground(makeBg(Color.WHITE, dp(15)));
+        base.addView(chatCard, new LinearLayout.LayoutParams(-1,-2));
+        final Switch[] chatSwitches=new Switch[ChatListCustomization.KEYS.length];
+        final SeekBar[] chatSliders=new SeekBar[2];
+        for(int i : new int[]{0,1,3,2}) {
+            final int index=i;
+            if(i==3){
+                LinearLayout tuning=new LinearLayout(this);tuning.setOrientation(LinearLayout.VERTICAL);tuning.setPadding(dp(15),dp(8),dp(15),dp(8));
+                addReadAllDivider(tuning);
+                chatSliders[0]=addReadAllSlider(tuning,"聊天条目高度","聊天条目高度",ChatListCustomization.HEIGHT_KEY,50,150,ChatListCustomization.percent(prefs,ChatListCustomization.HEIGHT_KEY),"%");
+                addReadAllDivider(tuning);
+                chatSliders[1]=addReadAllSlider(tuning,"聊天头像大小","聊天头像大小",ChatListCustomization.AVATAR_KEY,50,150,ChatListCustomization.percent(prefs,ChatListCustomization.AVATAR_KEY),"%");
+                addReadAllDivider(tuning);chatCard.addView(tuning,new LinearLayout.LayoutParams(-1,-2));
+            }
+            LinearLayout item=new LinearLayout(this);
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.setPadding(dp(15),dp(16),dp(13),dp(16));
+            LinearLayout labels=new LinearLayout(this);
+            labels.setOrientation(LinearLayout.VERTICAL);
+            labels.addView(makeText(ChatListCustomization.TITLES[i],17,INK,Typeface.NORMAL));
+            TextView description=makeText(ChatListCustomization.DESCRIPTIONS[i],12,SUBTLE,Typeface.NORMAL);
+            description.setPadding(0,dp(3),0,0); labels.addView(description);
+            item.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
+            Switch toggle=new Switch(this);
+            chatSwitches[i]=toggle;
+            toggle.setContentDescription(ChatListCustomization.TITLES[i]);
+            toggle.setChecked(ChatListCustomization.enabled(prefs,i));
+            toggle.setThumbTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+            toggle.setOnCheckedChangeListener((v,checked)->{
+                prefs.edit().putBoolean(ChatListCustomization.KEYS[index],checked).apply();
+                ((ModuleApp)getApplication()).sync();
+            });
+            item.addView(toggle); item.setOnClickListener(v->toggle.setChecked(!toggle.isChecked()));
+            chatCard.addView(item,new LinearLayout.LayoutParams(-1,-2));
+        }
+        Button resetChat=new Button(this);resetChat.setText("恢复默认设置");resetChat.setAllCaps(false);
+        resetChat.setOnClickListener(v->{
+            SharedPreferences.Editor ed=prefs.edit();for(String key:ChatListCustomization.KEYS)ed.putBoolean(key,false);
+            ed.putInt(ChatListCustomization.HEIGHT_KEY,100).putInt(ChatListCustomization.AVATAR_KEY,100).apply();
+            for(Switch sw:chatSwitches)sw.setChecked(false);for(SeekBar bar:chatSliders)bar.setProgress(50);
+            boolean ok=((ModuleApp)getApplication()).sync();Toast.makeText(this,ok?"已恢复默认；重启微信生效":"已保存，等待框架同步",Toast.LENGTH_SHORT).show();
+        });chatCard.addView(resetChat,new LinearLayout.LayoutParams(-1,-2));
+        TextView chatHint=makeText("修改后重启微信生效；条目高度不足时自动保护头像和文字。",12,SUBTLE,Typeface.NORMAL);
+        chatHint.setPadding(dp(4),dp(8),dp(4),0); base.addView(chatHint);
 
         // Independent default playback speed preferences.
         TextView speedSection = makeText("播放增强", 19, INK, Typeface.BOLD);

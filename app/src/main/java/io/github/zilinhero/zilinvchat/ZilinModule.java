@@ -57,7 +57,7 @@ public final class ZilinModule extends XposedModule {
     private volatile boolean[] enabledFeatures = HideSettings.DEFAULTS.clone();
 
     @Override public void onModuleLoaded(ModuleLoadedParam param) {
-        Log.i(TAG, "ZilinVchat v1.1.0: module loaded");
+        Log.i(TAG, "ZilinVchat v1.2.0 loaded");
         try {
             remotePreferences = getRemotePreferences(HideSettings.REMOTE_GROUP);
             Log.i(TAG, "REMOTE_PREFS_OPEN_OK");
@@ -181,11 +181,6 @@ public final class ZilinModule extends XposedModule {
                 installVoiceNativeForwardHooks(param.getClassLoader());
                 installVoiceForwardHooks(param.getClassLoader());
             }
-            if (!hideAny && !wxidEnabled && !originalImageEnabled && !galleryLimitEnabled && !floatingNavEnabled && !readAllEnabled && !voiceForwardEnabled && !durationSpoofEnabled && !typingBlockEnabled && !antiRevokeEnabled) {
-                Log.i(TAG, "ALL_FEATURES_DISABLED");
-                return;
-            }
-
             // Keep this call inside the same try block where originalImageEnabled
             // is declared; otherwise Java reports "cannot find symbol".
             if (originalImageEnabled || galleryLimitEnabled) {
@@ -199,6 +194,68 @@ public final class ZilinModule extends XposedModule {
             if (readAllEnabled || antiRevokeEnabled)
                 installSharedDatabaseCapture(param.getClassLoader(), readAllEnabled, antiRevokeEnabled);
             if (readAllEnabled) installReadAllNativeStorageHooks(param.getClassLoader());
+
+            if (WECHAT.equals(android.app.Application.getProcessName())) try {
+                ChatListCustomization chat = new ChatListCustomization(remotePreferences, param.getClassLoader());
+                Log.i(ChatListCustomization.TAG, "CONFIG " + chat.config());
+                if (chat.active()) {
+                    Class<?> adapter = Class.forName("iq5.a1", false, param.getClassLoader());
+                    Method binding = adapter.getDeclaredMethod("getView", int.class, View.class, ViewGroup.class);
+                    hook(binding).intercept(chain -> {
+                        boolean target = false;
+                        try {
+                            target = chat.target((View) chain.getArg(2));
+                            if (target) chat.restore((View) chain.getArg(1));
+                        } catch (Throwable t) { Log.w(ChatListCustomization.TAG,"BEFORE_FAILED",t); }
+                        Object result = chain.proceed();
+                        try { if (target && result instanceof View) chat.apply((View)result); }
+                        catch (Throwable t) { Log.w(ChatListCustomization.TAG,"AFTER_FAILED",t); }
+                        return result;
+                    });
+                    Log.i(ChatListCustomization.TAG,"ADAPTER_HOOK_OK");
+                    // WeChat 3183 ConversationFolderItemView.onMeasure reads iq5.s.p
+                    // and turns it into an EXACTLY height spec. Override only during
+                    // measurement, restoring the native holder even when proceed throws.
+                    if(chat.needsHeightHook()) try {
+                        ClassLoader loader=param.getClassLoader();
+                        Class<?> rowType=Class.forName("com.tencent.mm.ui.conversation.ConversationFolderItemView",false,loader);
+                        Class<?> holderType=Class.forName("iq5.s",false,loader);
+                        java.lang.reflect.Field heightField=holderType.getDeclaredField("p");
+                        if(heightField.getType()!=int.class)throw new IllegalStateException("Unexpected height field type");
+                        heightField.setAccessible(true);
+                        Method measure=rowType.getDeclaredMethod("onMeasure",int.class,int.class);
+                        hook(measure).intercept(chain -> {
+                            View row=(View)chain.getThisObject();
+                            int desired=chat.desiredOuterHeight(row);
+                            if(desired<=0)return chain.proceed();
+                            Object holder=row.getTag();
+                            if(holder==null || holder.getClass()!=holderType){
+                                Object result=chain.proceed();
+                                chat.reportOuterMeasure("NO_HOLDER",-1,desired,row);
+                                return result;
+                            }
+                            int original;
+                            try {
+                                original=heightField.getInt(holder);
+                                if(original>0 && original!=desired)heightField.setInt(holder,desired);
+                            } catch(Throwable error){
+                                chat.reportOuterError("OUTER_FIELD_FAILED "+error.getClass().getSimpleName());
+                                return chain.proceed();
+                            }
+                            try {
+                                Object result=chain.proceed();
+                                chat.reportOuterMeasure(original>0?"HOLDER":"NATIVE_WRAP",original,desired,row);
+                                return result;
+                            } finally {
+                                if(original>0 && original!=desired)try {heightField.setInt(holder,original);}
+                                catch(Throwable error){chat.reportOuterError("OUTER_RESTORE_FAILED "+error.getClass().getSimpleName());}
+                            }
+                        });
+                        Log.i(ChatListCustomization.TAG,"OUTER_MEASURE_HOOK_OK");
+                    } catch(Throwable error){Log.w(ChatListCustomization.TAG,"OUTER_HOOK_FAILED",error);}
+
+                }
+            } catch (Throwable t) { Log.w(ChatListCustomization.TAG,"HOOK_FAILED kind="+t.getClass().getSimpleName()); }
 
             Method method = Activity.class.getDeclaredMethod("onPostResume");
             hook(method).intercept(chain -> {
@@ -288,6 +345,7 @@ public final class ZilinModule extends XposedModule {
                 return result;
             });
             Log.i(TAG, "HOOK_OK Activity.onPostResume");
+            Log.i("ZilinChatProbe", "PHASE1B_HOOK_OK");
         } catch (Throwable t) {
             Log.e(TAG, "HOOK_FAILED Activity.onPostResume", t);
         }

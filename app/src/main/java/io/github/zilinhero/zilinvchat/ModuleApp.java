@@ -84,6 +84,9 @@ public final class ModuleApp extends Application implements XposedServiceHelper.
             editor.putBoolean(AntiRevokeSettings.KEY, AntiRevokeSettings.enabled(local));
             editor.putBoolean(AntiRevokeNoticeSettings.KEY,AntiRevokeNoticeSettings.enabled(local));
             // Remove the obsolete remote key so the framework holds only four settings.
+            for (int i=0;i<ChatListCustomization.KEYS.length;i++) editor.putBoolean(ChatListCustomization.KEYS[i],ChatListCustomization.enabled(local,i));
+            editor.putInt(ChatListCustomization.HEIGHT_KEY,ChatListCustomization.percent(local,ChatListCustomization.HEIGHT_KEY));
+            editor.putInt(ChatListCustomization.AVATAR_KEY,ChatListCustomization.percent(local,ChatListCustomization.AVATAR_KEY));
             editor.remove("hide_discover_moments");
             editor.remove("playback_speed_probe_enabled");
             boolean ok = editor.commit();
