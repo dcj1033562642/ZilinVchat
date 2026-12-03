@@ -42,6 +42,11 @@ final class ReadAllAction {
     private static final String TAG = "ZilinVchat";
     private static final Set<Activity> attached = Collections.newSetFromMap(new WeakHashMap<>());
     private static volatile WeakReference<Object> captured = new WeakReference<>(null);
+    private static final ReadAllDbCandidates candidates = new ReadAllDbCandidates(8);
+    private static long lastReadClickMs = -1000L;
+    private static final ThreadLocal<Boolean> OWN_QUERY = new ThreadLocal<>();
+    static boolean usesCandidatePreflight() { return mapping != null && mapping.candidatePreflight; }
+    static java.util.List<Object> candidateSnapshot() { return candidates.snapshot(); }
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final String TABLE = "rconversation";
     private static final String UNREAD_WHERE = "unReadCount > 0 OR unReadMuteCount > 0";
@@ -52,11 +57,20 @@ final class ReadAllAction {
     private static final Set<TextView> watchedBadges = Collections.newSetFromMap(new WeakHashMap<>());
 
     private static volatile ReadAllCompatibility mapping = ReadAllCompatibility.forAdapter(WeChatCompatibility.Adapter.PLAY_8079);
-    static void configure(ReadAllCompatibility candidate) { mapping = candidate; }
+    static void configure(ReadAllCompatibility candidate) {
+        mapping = candidate;
+        candidates.clear();
+        captured = new WeakReference<>(null);
+    }
     private ReadAllAction() {}
 
     static void captureDb(Object db) {
         if (db == null || !isWcdbClass(db.getClass())) return;
+        if (usesCandidatePreflight()) {
+            if (Boolean.TRUE.equals(OWN_QUERY.get())) return;
+            candidates.capture(db);
+            return;
+        }
         Object existing = captured.get();
         if (existing == db) return;
         captured = new WeakReference<>(db);
@@ -178,8 +192,13 @@ final class ReadAllAction {
     }
 
     private static void executeDirectly(Activity activity) {
+        if (usesCandidatePreflight()) {
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (now-lastReadClickMs < 700L) { Log.i(TAG,"READ_ALL_CLICK_DEBOUNCED"); return; }
+            lastReadClickMs=now;
+        }
         Object db = captured.get();
-        if (db == null) {
+        if (db == null && !usesCandidatePreflight()) {
             Log.i(TAG, "READ_ALL_DB_NOT_READY");
             Toast.makeText(activity, "会话数据库尚未就绪，请稍后重试", Toast.LENGTH_SHORT).show();
             return;
@@ -282,6 +301,17 @@ final class ReadAllAction {
      * All queries are read-only; no SQL bind parameters are used.
      */
     static Cursor queryRawCompat(Object db, String sql, boolean schema) throws Exception {
+        if (!usesCandidatePreflight()) return queryRawInternal(db, sql, schema);
+        Boolean previous = OWN_QUERY.get();
+        OWN_QUERY.set(Boolean.TRUE);
+        try { return queryRawInternal(db, sql, schema); }
+        finally {
+            if (previous == null) OWN_QUERY.remove();
+            else OWN_QUERY.set(previous);
+        }
+    }
+
+    private static Cursor queryRawInternal(Object db, String sql, boolean schema) throws Exception {
         Throwable lastFailure = null;
         Method[] methods = db.getClass().getMethods();
         for (int arity : new int[]{2, 3}) {
@@ -296,12 +326,11 @@ final class ReadAllAction {
                             ? method.invoke(db, sql, null)
                             : method.invoke(db, sql, null, null);
                     Cursor cursor = asCursor(result);
-                    Log.i(TAG, "READ_ALL_QUERY_API rawQuery/" + arity
-                            + " secondType=" + p[1].getSimpleName());
+
                     return cursor;
                 } catch (Throwable t) {
                     lastFailure = unwrap(t);
-                    Log.w(TAG, "READ_ALL_QUERY_CANDIDATE_FAILED rawQuery/" + arity
+                    if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "READ_ALL_QUERY_CANDIDATE_FAILED rawQuery/" + arity
                             + " secondType=" + p[1].getSimpleName()
                             + " type=" + lastFailure.getClass().getSimpleName());
                 }
@@ -320,11 +349,11 @@ final class ReadAllAction {
                         ? method.invoke(db, null, sql, null, null)
                         : method.invoke(db, null, sql, null, null, null);
                 Cursor cursor = asCursor(result);
-                Log.i(TAG, "READ_ALL_QUERY_API rawQueryWithFactory/" + p.length);
+
                 return cursor;
             } catch (Throwable t) {
                 lastFailure = unwrap(t);
-                Log.w(TAG, "READ_ALL_QUERY_CANDIDATE_FAILED rawQueryWithFactory/"
+                if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "READ_ALL_QUERY_CANDIDATE_FAILED rawQueryWithFactory/"
                         + p.length + " type=" + lastFailure.getClass().getSimpleName());
             }
         }
@@ -348,17 +377,19 @@ final class ReadAllAction {
                             ? method.invoke(db, TABLE, columns, where, null, null, null, null)
                             : method.invoke(db, TABLE, columns, where, null, null, null, null, null);
                     Cursor cursor = asCursor(result);
-                    Log.i(TAG, "READ_ALL_QUERY_API query/" + arity);
+
                     return cursor;
                 } catch (Throwable t) {
                     lastFailure = unwrap(t);
-                    Log.w(TAG, "READ_ALL_QUERY_CANDIDATE_FAILED query/" + arity
+                    if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "READ_ALL_QUERY_CANDIDATE_FAILED query/" + arity
                             + " type=" + lastFailure.getClass().getSimpleName());
                 }
             }
         }
-        logAvailableDbMethods(db);
-        logReadApiSignatures(db);
+        if (Log.isLoggable(TAG, Log.DEBUG)) {
+            logAvailableDbMethods(db);
+            logReadApiSignatures(db);
+        }
         if (lastFailure != null) {
             throw new IllegalStateException("WCDB query methods found but invocation failed", lastFailure);
         }

@@ -7,6 +7,7 @@ final class TypingCompatibility {
     static TypingCompatibility forAdapter(WeChatCompatibility.Adapter adapter) {
         if (adapter==WeChatCompatibility.Adapter.PLAY_8079) return new TypingCompatibility("com.tencent.mm.ui.chatting.component.on","v0");
         if (adapter==WeChatCompatibility.Adapter.PLAY_8080) return new TypingCompatibility("com.tencent.mm.ui.chatting.component.wn","u0");
+        if (adapter==WeChatCompatibility.Adapter.CN_8080) return new TypingCompatibility("com.tencent.mm.ui.chatting.component.nn","u0");
         return null;
     }
     boolean matches(java.lang.reflect.Method target) {

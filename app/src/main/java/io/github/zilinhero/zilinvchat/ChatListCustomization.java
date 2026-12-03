@@ -203,6 +203,7 @@ final class ChatListCustomization {
     boolean needsHeightHook(){return heightPercent!=100 || avatarPercent!=100;}
     void reportOuterMeasure(String status,int oldHeight,int target,View row){
         if(row.getMeasuredHeight()!=target)once("OUTER_MEASURE_MISMATCH "+status+" target="+target+" measured="+row.getMeasuredHeight());
+        else if(mapping.versionCode==3220L)once("OUTER_MEASURE_OK "+status+" target="+target+" measured="+row.getMeasuredHeight());
     }
     void reportOuterError(String message){once(message);}
     private void restoreLayout(View row,LayoutState ls){

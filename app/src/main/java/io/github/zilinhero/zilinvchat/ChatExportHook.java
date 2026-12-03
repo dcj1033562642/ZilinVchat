@@ -191,7 +191,7 @@ final class ChatExportHook {
      *  WeChat's own theme. Never mutate or reuse a live host preference/view. */
     private static View createNativeExportRow(Activity activity, ListView list, ChatExportCompatibility mapping) throws Exception {
         int layoutId = activity.getResources().getIdentifier(mapping.layoutName, "layout", activity.getPackageName());
-        if (mapping.versionCode == 3202 && layoutId != mapping.layoutId)
+        if ((mapping.versionCode == 3202 || mapping.versionCode == 3220) && layoutId != mapping.layoutId)
             throw new IllegalStateException("Unexpected export layout mapping");
         // Prefer the live template's declared layout if the adapter is ready.
         // The fixed name below is the verified GP 3183 resource, not a generic guess.
@@ -226,7 +226,7 @@ final class ChatExportHook {
         View entry = inflater.inflate(layoutId, list, false);
         View title = entry.findViewById(android.R.id.title);
         View arrow = entry.findViewById(mapping.arrowId);
-        if (!(title instanceof TextView) || arrow == null || (mapping.versionCode == 3202 && !"com.tencent.mm.ui.widget.imageview.WeImageView".equals(arrow.getClass().getName()))) {
+        if (!(title instanceof TextView) || arrow == null || ((mapping.versionCode == 3202 || mapping.versionCode == 3220) && !"com.tencent.mm.ui.widget.imageview.WeImageView".equals(arrow.getClass().getName()))) {
             throw new IllegalStateException("Unexpected native preference row");
         }
         ((TextView) title).setText("导出聊天记录 (TXT)");

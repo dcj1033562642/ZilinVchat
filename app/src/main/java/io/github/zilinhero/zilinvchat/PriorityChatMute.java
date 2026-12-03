@@ -23,7 +23,7 @@ final class PriorityChatMute {
         Object service=getService.invoke(null,serviceClass);
         Object storage=getStorage.invoke(service);
         Object contact=getContact.invoke(storage,id,false);
-        if(contact==null || !id.equals(contact.getClass().getMethod("Z0").invoke(contact)))throw new IllegalStateException("MissingContact");
+        if(contact==null || !id.equals(contact.getClass().getMethod(mapping.usernameGetter()).invoke(contact)))throw new IllegalStateException("MissingContact");
         Object result=isMuted.invoke(null,contact);
         if(!(result instanceof Boolean))throw new IllegalStateException("MuteResult");
         return (Boolean)result;

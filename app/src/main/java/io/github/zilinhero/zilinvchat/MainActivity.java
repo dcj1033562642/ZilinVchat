@@ -143,10 +143,11 @@ public final class MainActivity extends Activity {
                 android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo("com.tencent.mm",0);
                 String fp = WeChatBuildFingerprint.of(pi.applicationInfo.sourceDir,pi.applicationInfo.splitSourceDirs);
                 WeChatCompatibility.Adapter a = WeChatCompatibility.resolve(fp,pi.versionName,pi.getLongVersionCode());
+                boolean cn = a == WeChatCompatibility.Adapter.CN_8080;
                 known = a != WeChatCompatibility.Adapter.UNKNOWN;
                 title = "微信 " + pi.versionName + " (" + pi.getLongVersionCode() + ")";
-                summary = known ? "已匹配适配版本" : "尚未适配，增强功能已暂停";
-                details = "本空间" + title + "\n适配器：" + a.name() + "\n" + (known
+                summary = cn ? "已匹配国内版 8.0.80" : known ? "已匹配适配版本" : "尚未适配，增强功能已暂停";
+                details = "本空间" + title + "\n适配器：" + a.name() + "\n" + (cn ? "国内版 3220 指纹已匹配；已开放对应的界面、媒体、聊天增强、导出及重要会话功能。实际 Hook 状态以运行日志为准。" : known
                     ? (a.legacyHooksAllowed ? "已匹配 8.0.79；最终真机回归待完成。" : "已匹配 8.0.80；实际 Hook 状态以运行日志为准。")
                     : "未知构建：增强 Hook 暂停，原有设置保留。") + "\n\n构建指纹：\n" + fp;
             } catch (Throwable t) {
@@ -170,7 +171,7 @@ public final class MainActivity extends Activity {
     }
     private void home() {
         base.addView(makeText("ZilinVchat",28,INK,Typeface.BOLD));
-        TextView motto=makeText("Make WeChat Yours. · v2.1.0",13,SUBTLE,Typeface.NORMAL);
+        TextView motto=makeText("Make WeChat Yours. · v3.0.0",13,SUBTLE,Typeface.NORMAL);
         motto.setPadding(0,dp(2),0,dp(14)); base.addView(motto);
         LinearLayout status = group(base);
         compatCard = makeText(compatTitle,15,INK,Typeface.NORMAL);
@@ -267,8 +268,8 @@ public final class MainActivity extends Activity {
     private void exportSettings(){toggle(section("导出设置"),"启用聊天记录导出","好友及群聊信息页导出 TXT，可筛选时间及消息范围，保存至 Download。",ChatExportHook.KEY,ChatExportHook.enabled(prefs));}
     private void external(String uri){try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(uri)));}catch(Exception e){Toast.makeText(this,"无法打开链接",Toast.LENGTH_SHORT).show();}}
     private void about(){
-        LinearLayout info=section("应用信息");labels(row(info),"当前版本","2.1.0");
-        action(info,"适配版本","Google Play 8.0.79 / 8.0.80",this::compatibilityDialog);
+        LinearLayout info=section("应用信息");labels(row(info),"当前版本","3.0.0");
+        action(info,"适配版本","Play 8.0.79 / 8.0.80；国内 8.0.80（识别中）",this::compatibilityDialog);
         action(info,"开源协议","MIT",()->external("https://github.com/zilinhero/ZilinVchat/blob/main/LICENSE"));
         action(info,"GitHub","项目主页",()->external("https://github.com/zilinhero/ZilinVchat"));
         action(info,"Telegram","交流社区",()->external("https://t.me/zilinvchat"));

@@ -1,0 +1,5 @@
+# CN 8.0.80 (3220) Phase 2
+
+The original exact-build gate remains closed for every enhancement. A diagnostic-only Activity.onPostResume observer is installed exclusively on the exact CN fingerprint and main process. It returns the native result unchanged. Bounded snapshots record class names, resource names/IDs, dimensions and AdapterView adapter classes, not text, contact identifiers, intent extras, message content or paths. Launcher sampling lasts at most ~70 seconds after resume; gallery/profile sampling lasts ~3 seconds. Static inventory records class definitions and string presence, not semantic equivalence or verified method mappings.
+
+Test: install signed version 29, stop WeChat, clear logs, launch WeChat; leave chat list visible 5 seconds, visit Me tab 5 seconds, return to chat list, open a friend's profile, then open chat image picker and image preview. Remain on each page ~4 seconds. Collect `adb logcat -d -s ZilinVchat` and inspect CN2_PROBE_READY, CN2_SCREEN, CN2_TREE_BEGIN/END. No enhancement should run. No message sending needed. Old routes remain unchanged. Android compile and device verification pending.

@@ -27,6 +27,10 @@ final class ChatListCompatibility {
         if(adapter==WeChatCompatibility.Adapter.PLAY_8080) return new ChatListCompatibility(3202L,
                 "iq5.a1", "iq5.s", "p", 0x7f0a463e, 0x7f0a16b7, 0x7f0a1a38, 0x7f0a4d31,
                 0x7f0a16b6, 0x7f0a06f3, 0x7f0a683f, 0x7f0a3d8b, 0x7f0a6da8, 0x7f0a16b2, 0x7f0a3968);
+        // CN 3220: actual layout r/p/e54.xml, cp5.a1#getView, cp5/s.p in row onMeasure.
+        if(adapter==WeChatCompatibility.Adapter.CN_8080) return new ChatListCompatibility(3220L,
+                "cp5.a1", "cp5.s", "p", 0x7f0a4647, 0x7f0a16c0, 0x7f0a1a41, 0x7f0a4d3b,
+                0x7f0a16bf, 0x7f0a06fc, 0x7f0a6843, 0x7f0a3d94, 0x7f0a6dac, 0x7f0a16bb, 0x7f0a3971);
         return null;
     }
 }

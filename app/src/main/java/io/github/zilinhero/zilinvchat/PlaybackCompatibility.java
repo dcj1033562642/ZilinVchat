@@ -20,6 +20,8 @@ final class PlaybackCompatibility {
             return new PlaybackCompatibility("e9", "o", "ua", "db", "q1", "nb", "vt4.d", "ga");
         if (adapter == WeChatCompatibility.Adapter.PLAY_8080)
             return new PlaybackCompatibility("f9", "h", "yg", "hh", "u1", "rh", "du4.m", "za");
+        if (adapter == WeChatCompatibility.Adapter.CN_8080)
+            return new PlaybackCompatibility("f9", "h", "yg", "hh", "u1", "rh", "ys4.m", "xa");
         return null;
     }
 }

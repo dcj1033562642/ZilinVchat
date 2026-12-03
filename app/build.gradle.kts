@@ -8,8 +8,8 @@ android {
         applicationId = "io.github.zilinhero.zilinvchat"
         minSdk = 29
         targetSdk = 35
-        versionCode = 27
-        versionName = "2.1.0"
+        versionCode = 49
+        versionName = "3.0.0"
     }
 
     buildTypes {

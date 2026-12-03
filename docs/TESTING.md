@@ -1,3 +1,7 @@
+# v3.0.0 RC 最终回归
+
+当前清单见 [PUBLIC_RELEASE_CHECKLIST](../PUBLIC_RELEASE_CHECKLIST.md)。下列为历史版本专项检查。
+
 # ZilinVchat v2.1.0 发布前测试清单
 
 ## 安装及模块识别
