@@ -25,7 +25,7 @@ import android.widget.Toast;
 /** Two-level native settings UI; existing preference keys and sync contract are retained. */
 public final class MainActivity extends Activity {
     private static final String[] PAGES = {"界面美化", "聊天增强", "播放增强", "聊天隐私", "重要会话提醒", "聊天记录导出", "关于 ZilinVchat"};
-    private static final String[] DESCRIPTIONS = {"我的页面、悬浮导航、聊天列表", "图片、语音转发、全部已读、WXID", "语音与视频默认倍速", "正在输入、防止撤回", "提醒周期、振动、名单管理", "本地聊天记录、TXT 导出", "版本信息、开源项目、支持开发"};
+    private static final String[] DESCRIPTIONS = {"我的页面、悬浮导航、聊天列表", "图片、语音转发、全部已读、WXID", "语音与视频默认倍速", "正在输入、防止撤回", "提醒周期、振动、名单管理", "本地聊天记录、TXT 导出", "版本信息、桌面图标、支持开发"};
     private int INK, SUBTLE, ACCENT, CARD, BACKGROUND, LINE;
     private boolean night;
     private SharedPreferences prefs;
@@ -33,6 +33,7 @@ public final class MainActivity extends Activity {
     private ScrollView scroll;
     private TextView connection, compatCard;
     private Button retry;
+    private Switch launcherIconSwitch;
     private int page = -1;
     private String compatTitle = "正在识别本空间微信版本…";
     private String compatSummary = "";
@@ -61,6 +62,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (launcherIconSwitch != null) bindLauncherIconSwitch(launcherIconSwitch);
         identifyWeChat();
     }
     @Override protected void onSaveInstanceState(Bundle out) {
@@ -86,7 +88,7 @@ public final class MainActivity extends Activity {
 
     private void showPage(int next) {
         page = next;
-        connection = null; retry = null; compatCard = null;
+        connection = null; retry = null; compatCard = null; launcherIconSwitch = null;
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BACKGROUND);
@@ -168,7 +170,7 @@ public final class MainActivity extends Activity {
     }
     private void home() {
         base.addView(makeText("ZilinVchat",28,INK,Typeface.BOLD));
-        TextView motto=makeText("Make WeChat Yours. · v2.0.0",13,SUBTLE,Typeface.NORMAL);
+        TextView motto=makeText("Make WeChat Yours. · v2.1.0",13,SUBTLE,Typeface.NORMAL);
         motto.setPadding(0,dp(2),0,dp(14)); base.addView(motto);
         LinearLayout status = group(base);
         compatCard = makeText(compatTitle,15,INK,Typeface.NORMAL);
@@ -265,15 +267,51 @@ public final class MainActivity extends Activity {
     private void exportSettings(){toggle(section("导出设置"),"启用聊天记录导出","好友及群聊信息页导出 TXT，可筛选时间及消息范围，保存至 Download。",ChatExportHook.KEY,ChatExportHook.enabled(prefs));}
     private void external(String uri){try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(uri)));}catch(Exception e){Toast.makeText(this,"无法打开链接",Toast.LENGTH_SHORT).show();}}
     private void about(){
-        LinearLayout info=section("应用信息");labels(row(info),"当前版本","2.0.0");
+        LinearLayout info=section("应用信息");labels(row(info),"当前版本","2.1.0");
         action(info,"适配版本","Google Play 8.0.79 / 8.0.80",this::compatibilityDialog);
         action(info,"开源协议","MIT",()->external("https://github.com/zilinhero/ZilinVchat/blob/main/LICENSE"));
         action(info,"GitHub","项目主页",()->external("https://github.com/zilinhero/ZilinVchat"));
         action(info,"Telegram","交流社区",()->external("https://t.me/zilinvchat"));
         action(info,"QQ群","186569587 · 点击复制",this::copyQqGroup);
+        addLauncherIconSetting(section("应用设置"));
         addConnection();
         addSupport(base);
     }
+    private void addLauncherIconSetting(LinearLayout parent) {
+        LinearLayout r = row(parent);
+        labels(r, "隐藏桌面图标", "实时生效；隐藏后可从 Vector/LSPosed 打开设置恢复。");
+        Switch s = new Switch(this);
+        s.setContentDescription("隐藏桌面图标");
+        s.setThumbTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                new int[]{ACCENT, night ? 0xffa9b2af : 0xffeeeeee}));
+        r.addView(s);
+        r.setOnClickListener(v -> { if (s.isEnabled()) s.setChecked(!s.isChecked()); });
+        launcherIconSwitch = s;
+        bindLauncherIconSwitch(s);
+    }
+
+    private void bindLauncherIconSwitch(Switch s) {
+        // PackageManager is the single source of truth; no remote preference or WeChat restart.
+        s.setOnCheckedChangeListener(null);
+        try {
+            s.setChecked(LauncherIconSettings.isHidden(this));
+            s.setEnabled(true);
+        } catch (RuntimeException e) {
+            s.setEnabled(false);
+            android.util.Log.e("ZilinVchat", "LAUNCHER_ICON_READ_FAILED", e);
+            return;
+        }
+        s.setOnCheckedChangeListener((button, hidden) -> {
+            try {
+                LauncherIconSettings.setHidden(this, hidden);
+            } catch (RuntimeException e) {
+                android.util.Log.e("ZilinVchat", "LAUNCHER_ICON_CHANGE_FAILED", e);
+                Toast.makeText(this, "桌面图标设置失败，请重试", Toast.LENGTH_SHORT).show();
+            }
+            bindLauncherIconSwitch(s);
+        });
+    }
+
     private void copyQqGroup() {
         android.content.ClipboardManager clipboard = (android.content.ClipboardManager)
                 getSystemService(android.content.Context.CLIPBOARD_SERVICE);

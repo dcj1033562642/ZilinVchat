@@ -57,7 +57,7 @@ public final class ZilinModule extends XposedModule {
     private volatile boolean[] enabledFeatures = HideSettings.DEFAULTS.clone();
 
     @Override public void onModuleLoaded(ModuleLoadedParam param) {
-        Log.i(TAG, "ZilinVchat v2.0.0 loaded");
+        Log.i(TAG, "ZilinVchat v2.1.0 loaded");
         try {
             remotePreferences = getRemotePreferences(HideSettings.REMOTE_GROUP);
             Log.i(TAG, "REMOTE_PREFS_OPEN_OK");

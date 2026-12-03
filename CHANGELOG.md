@@ -1,3 +1,10 @@
+# v2.1.0 — 隐藏桌面图标 (versionCode 27)
+
+- 「关于 ZilinVchat」新增「应用设置 → 隐藏桌面图标」，默认关闭，实时生效，按 Android 用户空间独立保存。
+- 使用独立 LauncherAlias，保留 MainActivity、Xposed 模块设置及 INFO 启动入口；不禁用应用、不更改微信 Hook、无需同步框架。
+- 隐藏后从 Vector/LSPosed 或 ADB 打开设置恢复。Android 10+ 合成应用信息图标及桌面刷新行为需真机确认。
+- 包名、签名要求、原设置键及微信适配映射不变；新增功能待 Android Studio 构建和真机验收。
+
 # v2.0.0 — 多版本适配与设置界面重构 (versionCode 26)
 
 - 支持 Google Play 微信 8.0.79 (3183) 与 8.0.80 (3202) 指定构建，未知构建暂停增强 Hook。
