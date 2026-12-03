@@ -154,6 +154,6 @@ adb shell am start -n io.github.zilinhero.zilinvchat/.MainActivity
 
 开发不易，欢迎打赏。完全自愿，不影响任何功能。
 
-<img src="app/src/main/res/drawable-nodpi/donate_wechat.jpg" width="220" alt="微信收款码">
+
 
 **ZilinVchat — Make WeChat Yours.**
