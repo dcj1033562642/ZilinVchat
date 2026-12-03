@@ -29,7 +29,7 @@ final class VoiceRelayDurationBridge {
     }
     static synchronized boolean applyIfMatch(Object record,String method) {
         if(!active() || recordingKey==null || record==null
-                || !"f81.c1".equals(record.getClass().getName()))return false;
+                || !VoiceCompatibility.current().record.equals(record.getClass().getName()))return false;
         String key=strField(record,"b");
         if(!recordingKey.equals(key))return false;
         String c=strField(record,"c"), x=strField(record,"x");

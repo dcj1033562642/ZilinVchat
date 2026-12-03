@@ -38,6 +38,7 @@ final class PriorityChatReminder {
     private static volatile PriorityChatWakeup wakeup;
     private static volatile SharedPreferences settings;
     private static volatile ClassLoader hostLoader;
+    private static volatile PriorityChatCompatibility mapping;
     private static String lastConfig="";
     private static final SharedPreferences.OnSharedPreferenceChangeListener configListener=(prefs,key)->{
         if(key==null||key.startsWith("priority_chat_"))signal();
@@ -50,11 +51,16 @@ final class PriorityChatReminder {
 
     static boolean isOwnQuery() { return Boolean.TRUE.equals(ownQuery.get()); }
     static void init(Context context, SharedPreferences remote) {
+        init(context,remote,PriorityChatCompatibility.forAdapter(WeChatCompatibility.Adapter.PLAY_8079));
+    }
+    static void init(Context context, SharedPreferences remote, PriorityChatCompatibility selected) {
+        if(selected==null)return;
         if (app == null) {
             synchronized (queueLock) {
                 if (app == null) {
                     app = context.getApplicationContext();
                     hostLoader=context.getClassLoader();
+                    mapping=selected;
                     wakeup=PriorityChatWakeup.create(app,worker::execute);
                     PriorityChatLog.debug(TAG,"ENGINE_READY configurable=true wakeup="+(wakeup!=null));
                 }
@@ -185,7 +191,7 @@ final class PriorityChatReminder {
             int unknown=0;
             for(java.util.Iterator<String> it=pending.iterator();it.hasNext();){
                 String id=it.next();
-                try{if(PriorityChatMute.muted(hostLoader,id))it.remove();}
+                try{if(PriorityChatMute.muted(hostLoader,id,mapping))it.remove();}
                 catch(Throwable failure){it.remove();unknown++;}
             }
             if(unknown>0)Log.w(TAG,"MUTE_LOOKUP_UNAVAILABLE skipped="+unknown);

@@ -40,14 +40,14 @@ final class VoiceRelayControllerResolver {
             Class<?> nativeClass = null;
             Throwable firstError = null;
             if (loader != null) {
-                try { nativeClass = Class.forName("xm.y0", false, loader); }
+                try { nativeClass = Class.forName(VoiceCompatibility.current().controller, false, loader); }
                 catch (Throwable t) { firstError = t; }
             }
             if (nativeClass == null) {
                 try {
                     // An Activity-owned loader may differ from the loader used
                     // during an early Xposed lifecycle callback.
-                    nativeClass = Class.forName("xm.y0", false, activity.getClassLoader());
+                    nativeClass = Class.forName(VoiceCompatibility.current().controller, false, activity.getClassLoader());
                     log("VOICE_NATIVE_CONTROLLER status=loader_fallback_ok");
                 } catch (Throwable t) {
                     log("VOICE_NATIVE_CONTROLLER status=unavailable reason=class_not_found"
@@ -194,7 +194,7 @@ final class VoiceRelayControllerResolver {
         String n=c.getName();
         return n.startsWith("com.tencent.mm.ui.chatting.")
                 || n.startsWith("com.tencent.mm.pluginsdk.ui.chat.")
-                || n.startsWith("xm.") || n.startsWith("f81.");
+                || n.startsWith(VoiceCompatibility.current().controllerPrefix) || n.startsWith(VoiceCompatibility.current().recordPrefix);
     }
     private static String types(Class<?>[] ps){
         if(ps.length==0)return "none";

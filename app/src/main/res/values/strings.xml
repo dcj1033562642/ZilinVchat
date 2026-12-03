@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">ZilinVchat</string>
-    <string name="module_description">微信增强模块 · 支持微信 8.0.79（3183）· 基于 libxposed API 102</string>
+    <string name="module_description">微信增强模块 · 多版本适配 · 基于 libxposed API 102</string>
 </resources>

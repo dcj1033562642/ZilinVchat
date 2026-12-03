@@ -78,9 +78,9 @@ final class VoiceRelayNativeForward {
         // loader with a loader unable to see WeChat's recorder class.
         if (loader == null) return;
         try {
-            Class.forName("xm.y0", false, loader);
+            Class.forName(VoiceCompatibility.current().controller, false, loader);
             hostLoader = loader;
-            log("VOICE_NATIVE_LOADER status=verified class=xm.y0");
+            log("VOICE_NATIVE_LOADER status=verified class="+VoiceCompatibility.current().controller);
         } catch (Throwable t) {
             if (hostLoader == null) hostLoader = loader;
             log("VOICE_NATIVE_LOADER status=deferred kind=" + t.getClass().getSimpleName());
@@ -89,7 +89,7 @@ final class VoiceRelayNativeForward {
 
     /** Constructor hook calls this only AFTER WeChat finishes constructing xm.y0. */
     static synchronized void controllerConstructed(Object controller) {
-        if (controller == null || !"xm.y0".equals(controller.getClass().getName())) return;
+        if (controller == null || !VoiceCompatibility.current().controller.equals(controller.getClass().getName())) return;
         for (WeakReference<Object> old : CONTROLLERS) if (old.get() == controller) return;
         CONTROLLERS.add(new WeakReference<>(controller));
         while (CONTROLLERS.size() > MAX_CONTROLLERS) CONTROLLERS.remove(0);
@@ -335,20 +335,20 @@ final class VoiceRelayNativeForward {
             VoiceForwardRelay.armForNative(source, to);
             if (!VoiceForwardRelay.isNativeArmed()) throw new IllegalStateException("source_rejected");
             Class<?> cls = controller.getClass();
-            Class<?> e9 = Class.forName("com.tencent.mm.storage.e9", false, cls.getClassLoader());
+            Class<?> e9 = Class.forName(VoiceCompatibility.current().message, false, cls.getClassLoader());
             Method method = cls.getDeclaredMethod("e", String.class, e9, String.class);
             method.setAccessible(true);
             synchronized (VoiceRelayNativeForward.class) {
                 if (token != generation || !activeRecorder) return;
                 activeController = controller;
             }
-            log("VOICE_NATIVE_SEND status=controller_ready class=xm.y0 attempts=" + (attempt + 1));
+            log("VOICE_NATIVE_SEND status=controller_ready class="+VoiceCompatibility.current().controller+" attempts=" + (attempt + 1));
             Object ret = method.invoke(controller, to, null, null);
             if (Boolean.FALSE.equals(ret)) {
                 abortController(controller, "native_e_returned_false");
                 return;
             }
-            log("VOICE_NATIVE_SEND status=recorder_started method=xm.y0#e resultType="
+            log("VOICE_NATIVE_SEND status=recorder_started method="+VoiceCompatibility.current().controller+"#e resultType="
                     + (ret == null ? "void" : ret.getClass().getSimpleName()));
             MAIN.postDelayed(() -> finishRecording(token), RECORD_MS);
         } catch (Throwable t) {
@@ -367,7 +367,7 @@ final class VoiceRelayNativeForward {
             android.content.pm.PackageInfo info = activity.getPackageManager()
                     .getPackageInfo("com.tencent.mm", 0);
             log("VOICE_NATIVE_ENV version=" + info.versionName
-                    + " code=" + info.getLongVersionCode() + " verifiedTarget=8.0.79/3183");
+                    + " code=" + info.getLongVersionCode() + " selectedCode="+VoiceCompatibility.current().versionCode);
         } catch (Throwable t) {
             log("VOICE_NATIVE_ENV version=unknown kind=" + t.getClass().getSimpleName());
         }
@@ -381,7 +381,7 @@ final class VoiceRelayNativeForward {
             if (pendingRecipient.equals(f.get(state))) {
                 recordConstructed=true;
                 VoiceRelayDurationBridge.bindNativeState(state);
-                log("VOICE_NATIVE_SEND status=state_verified state=fk0.d targetMatches=true");
+                log("VOICE_NATIVE_SEND status=state_verified state="+VoiceCompatibility.current().state+" targetMatches=true");
             }
         } catch (Throwable t) { log("VOICE_NATIVE_SEND status=state_check_failed"); }
     }
@@ -460,7 +460,7 @@ final class VoiceRelayNativeForward {
         synchronized (VoiceRelayNativeForward.class) {
             for(int i=CONTROLLERS.size()-1;i>=0;i--) {
                 Object o=CONTROLLERS.get(i).get();
-                if(o!=null && "xm.y0".equals(o.getClass().getName())){
+                if(o!=null && VoiceCompatibility.current().controller.equals(o.getClass().getName())){
                     log("VOICE_NATIVE_CONTROLLER status=ready source=observed_recording");
                     return o;
                 }
@@ -500,7 +500,7 @@ final class VoiceRelayNativeForward {
         for(Object it:seen)if(it==obj)return null;
         seen.add(obj);
         Class<?> c=obj.getClass();
-        if("xm.y0".equals(c.getName()))return obj;
+        if(VoiceCompatibility.current().controller.equals(c.getName()))return obj;
         for(Class<?> cl=c;cl!=null && cl!=Object.class;cl=cl.getSuperclass()) {
             for(Field f:cl.getDeclaredFields()) {
                 if(Modifier.isStatic(f.getModifiers()) || f.isSynthetic())continue;
@@ -511,9 +511,9 @@ final class VoiceRelayNativeForward {
                 try{
                     f.setAccessible(true);Object value=f.get(obj);
                     if(value!=null) {
-                        if("xm.y0".equals(value.getClass().getName()))return value;
+                        if(VoiceCompatibility.current().controller.equals(value.getClass().getName()))return value;
                         if(depth<2 && (value.getClass().getName().startsWith("com.tencent.mm")
-                            || value.getClass().getName().startsWith("xm."))) {
+                            || value.getClass().getName().startsWith(VoiceCompatibility.current().controllerPrefix))) {
                             Object nested=searchFields(value,depth+1,seen);
                             if(nested!=null)return nested;
                         }

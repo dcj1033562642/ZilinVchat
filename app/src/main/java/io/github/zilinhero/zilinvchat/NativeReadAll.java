@@ -35,19 +35,26 @@ final class NativeReadAll {
     private static volatile WeakReference<Object> storage = new WeakReference<>(null);
     private static volatile Method b0;
     private static volatile boolean busy;
+    private static volatile ReadAllCompatibility mapping = ReadAllCompatibility.forAdapter(WeChatCompatibility.Adapter.PLAY_8079);
+
+    static void configure(ReadAllCompatibility candidate) {
+        storage = new WeakReference<>(null);
+        b0 = null;
+        mapping = candidate;
+    }
 
     private NativeReadAll() { }
 
     /** Record a store object only when a WeChat-owned l4 method is naturally called. */
     static void captureStorage(Object receiver) {
-        if (receiver == null || !isL4(receiver.getClass())) return;
+        if (mapping == null || receiver == null || !isStore(receiver.getClass())) return;
         if (storage.get() == receiver && b0 != null) return;
         try {
             Class<?> declaringClass = receiver.getClass();
             Method target = null;
             for (Class<?> c = declaringClass; c != null; c = c.getSuperclass()) {
-                if (!"com.tencent.mm.storage.l4".equals(c.getName())) continue;
-                target = c.getDeclaredMethod("b0", String.class);
+                if (!mapping.storageClass.equals(c.getName())) continue;
+                target = c.getDeclaredMethod(mapping.markMethod, String.class);
                 if (target.getReturnType() != boolean.class) return;
                 target.setAccessible(true);
                 break;
@@ -55,15 +62,15 @@ final class NativeReadAll {
             if (target == null) return;
             b0 = target;
             storage = new WeakReference<>(receiver);
-            Log.i(TAG, "READ_ALL_NATIVE_STORE_READY class=l4 method=b0(String):boolean");
+            Log.i(TAG, "READ_ALL_NATIVE_STORE_READY class=" + mapping.storageClass + " method=" + mapping.markMethod + "(String):boolean");
         } catch (Throwable t) {
             Log.w(TAG, "READ_ALL_NATIVE_STORE_UNAVAILABLE type=" + t.getClass().getSimpleName());
         }
     }
 
-    private static boolean isL4(Class<?> type) {
+    private static boolean isStore(Class<?> type) {
         for (Class<?> c = type; c != null; c = c.getSuperclass()) {
-            if ("com.tencent.mm.storage.l4".equals(c.getName())) return true;
+            if (mapping.storageClass.equals(c.getName())) return true;
         }
         return false;
     }

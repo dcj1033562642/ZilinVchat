@@ -51,6 +51,8 @@ final class ReadAllAction {
     private static final Pattern COUNT_TEXT = Pattern.compile("^[0-9]{1,4}$");
     private static final Set<TextView> watchedBadges = Collections.newSetFromMap(new WeakHashMap<>());
 
+    private static volatile ReadAllCompatibility mapping = ReadAllCompatibility.forAdapter(WeChatCompatibility.Adapter.PLAY_8079);
+    static void configure(ReadAllCompatibility candidate) { mapping = candidate; }
     private ReadAllAction() {}
 
     static void captureDb(Object db) {
@@ -108,6 +110,7 @@ final class ReadAllAction {
                 + " alphaPercent=" + safeAlpha + " rightDp=" + safeRight
                 + " bottomDp=" + safeBottom);
         Runnable poll = new Runnable() {
+            boolean observedHost;
             @Override public void run() {
                 if (activity.isDestroyed() || !decor.isAttachedToWindow()) {
                     attached.remove(activity);
@@ -125,7 +128,9 @@ final class ReadAllAction {
                     current.bottomMargin = intendedBottom;
                     button.setLayoutParams(current);
                 }
-                ListView list = findConversationList(decor, new int[]{2500});
+                View list = mapping != null && mapping.recyclerView != null
+                        ? findVisibleConversationHost(decor, new int[]{2500})
+                        : findConversationList(decor, new int[]{2500});
                 Rect visibleBounds = new Rect();
                 boolean visible = list != null && list.isShown()
                         && list.getGlobalVisibleRect(visibleBounds)
@@ -133,10 +138,30 @@ final class ReadAllAction {
                         && visibleBounds.centerX() >= 0
                         && visibleBounds.centerX() <= decor.getWidth();
                 button.setVisibility(visible ? View.VISIBLE : View.GONE);
+                if (visible && !observedHost) {
+                    observedHost=true;
+                    Log.i(TAG,"READ_ALL_VISIBLE_HOST class="+list.getClass().getName());
+                }
                 decor.postDelayed(this, 1200L);
             }
         };
         decor.postDelayed(poll, 700L);
+    }
+
+    // The old ListView-only helper remains for the unused legacy SQL UI path.
+    private static View findVisibleConversationHost(View node, int[] budget) {
+        if (node == null || --budget[0] < 0 || !node.isShown()) return null;
+        String name=node.getClass().getName();
+        if (node instanceof ListView && name.contains("ConversationListView")) return node;
+        if (mapping != null && mapping.recyclerView != null && mapping.recyclerView.equals(name)) return node;
+        if (node instanceof ViewGroup) {
+            ViewGroup group=(ViewGroup)node;
+            for (int i=0;i<group.getChildCount() && budget[0]>0;i++) {
+                View hit=findVisibleConversationHost(group.getChildAt(i),budget);
+                if (hit!=null) return hit;
+            }
+        }
+        return null;
     }
 
     private static ListView findConversationList(View node, int[] budget) {

@@ -1,3 +1,4 @@
+> **v2.0.0 正式版**：支持 Google Play 微信 8.0.79（3183）及 8.0.80（3202）的指定构建；新增多版本适配架构及分类设置页面。3202 分阶段适配和 Phase 12 真机验收已通过；3183 保留旧执行路径，v2.0.0 最终真机回归尚未完成。
 
 # ZilinVchat
 
@@ -9,7 +10,22 @@
 
 **ZilinVchat** 是由 [zilinhero](https://github.com/zilinhero) 开发的 Android **微信增强模块**，兼容 **Vector / LSPosed**，基于 **libxposed API 102**。本项目为独立第三方作品，与微信及腾讯无官方关联。
 
-> **兼容性说明：** 目前主要在 **Pixel 9 Pro / Android 17 / Vector-LSPosed / Google Play 微信 8.0.79（versionCode 3183）** 上完成开发和真机验证。其他微信版本、设备及 Android 版本未经验证。微信内部类名和接口可能随更新发生变化。
+> **兼容性说明：** 开发环境为 Pixel 9 Pro / Android 17 / Vector-LSPosed。通过构建指纹识别 Google Play 微信；未知构建停止安装增强 Hook，保留设置。
+
+| 微信版本 | versionCode | 当前验证状态 |
+|---|---:|---|
+| 8.0.79 | 3183 | 原版已验证；v2.0.0 最终回归待完成 |
+| 8.0.80 | 3202 | 分阶段适配及 Phase 12 验收通过；重要会话提醒部分场景未测 |
+| 其他构建 | — | 保护模式，不安装增强 Hook |
+
+详情：[多版本架构](docs/COMPATIBILITY.md) · [新版本适配指南](docs/ADAPTATION_GUIDE.md)。
+
+## v2.0.0 更新
+
+- 精确构建识别、独立版本映射、未知构建保护；保留全部 20 项功能。
+- 设置首页按七个分类组织，支持系统深色主题及参数折叠；原有配置键保持不变。
+- 「关于 ZilinVchat」提供 GitHub、Telegram、QQ群（186569587，点击复制）和原打赏二维码。
+- 3202 已通过开发者 Phase 12 真机验收。正式版源码仅更新版本、QQ 群入口及文档，正式 APK 仍需编译、签名与安装确认。重要会话提醒剩余专项及大型导出压力测试按开发者决定略过。
 
 ## 功能
 
@@ -57,7 +73,7 @@
 
 - Android 设备及可用的 Root / Vector / LSPosed 环境。
 - 兼容 **libxposed API 102** 的框架。
-- 已验证目标微信：**Google Play 微信 8.0.79（3183）**。
+- 目标微信：**Google Play 8.0.79（3183）与 8.0.80（3202）指定构建**，验证状态见上表。
 
 模块应用 ID：`io.github.zilinhero.zilinvchat`  
 Xposed 模块入口：`io.github.zilinhero.zilinvchat.ZilinModule`  
@@ -79,7 +95,7 @@ adb shell am force-stop io.github.zilinhero.zilinvchat
 adb shell am start -n io.github.zilinhero.zilinvchat/.MainActivity
 ```
 
-随后在 ZilinVchat 中点击重新同步，再强制停止并打开微信。此步骤只用于排查部分 Vector 环境中首次打开设置应用时的框架服务连接问题；并不意味着所有安装环境都需要 ADB。
+随后在 ZilinVchat 的「关于 ZilinVchat」中点击重新同步设置，再强制停止并打开微信。此步骤只用于排查部分 Vector 环境中首次打开设置应用时的框架服务连接问题；并不意味着所有安装环境都需要 ADB。
 
 ## 从源码构建
 
@@ -114,7 +130,7 @@ adb shell am start -n io.github.zilinhero.zilinvchat/.MainActivity
 
 ## 版本与发布 / Release
 
-- **当前项目版本：v1.3.0**。
+- **当前项目版本：v2.0.0（versionCode 26）**。
 - **许可证：** MIT，参见 [LICENSE](LICENSE)。
 
 ---

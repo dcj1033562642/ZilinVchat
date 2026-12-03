@@ -22,12 +22,12 @@ final class VoiceRelaySourceMetadata {
             if (key.length()>=6 && key.length()<=180 && key.indexOf('/')<0 && key.indexOf('\\')<0) {
                 try {
                     ClassLoader loader=message.getClass().getClassLoader();
-                    Class<?> store=Class.forName("f81.d1",false,loader);
+                    Class<?> store=Class.forName(VoiceCompatibility.current().logic,false,loader);
                     Method lookup=store.getDeclaredMethod("k",String.class);
                     if (Modifier.isStatic(lookup.getModifiers())) {
                         lookup.setAccessible(true);
                         Object record=lookup.invoke(null,key);
-                        if (record!=null && "f81.c1".equals(record.getClass().getName())) {
+                        if (record!=null && VoiceCompatibility.current().record.equals(record.getClass().getName())) {
                             Object ms=field(record,"l");
                             if(ms instanceof Number && valid(((Number)ms).intValue())) {
                                 Log.i(TAG,"VOICE_SOURCE_DURATION status=ok source=native_voice_record");
@@ -63,7 +63,7 @@ final class VoiceRelaySourceMetadata {
     }
     private static boolean valid(int ms) { return ms>=1 && ms<=60_000; }
     private static boolean isVoice(Object msg) {
-        if (msg==null || !"com.tencent.mm.storage.e9".equals(msg.getClass().getName()))return false;
+        if (msg==null || !VoiceCompatibility.current().message.equals(msg.getClass().getName()))return false;
         Object type=field(msg,"field_type"), sent=field(msg,"field_isSend");
         return type instanceof Number && ((Number)type).intValue()==34
                 && sent instanceof Number

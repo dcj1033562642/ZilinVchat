@@ -43,6 +43,7 @@ final class AntiRevokeNativeNotice {
     private static final Pattern SELF_RECALL_EN=Pattern.compile(
         "(?i)^(?:you|i)\\s+(?:recalled|unsent|removed)\\b");
     private static final AtomicBoolean STARTED=new AtomicBoolean();
+    private static final AtomicBoolean DB_READY_LOGGED=new AtomicBoolean();
     private static volatile Method nativeInsert;
     private static volatile WeakReference<Object> storage=new WeakReference<>(null);
     private static volatile WeakReference<Object> wcdb=new WeakReference<>(null);
@@ -55,6 +56,9 @@ final class AntiRevokeNativeNotice {
     private AntiRevokeNativeNotice(){}
 
     static void maybeStart(Context context,ClassLoader loader,Installer installer){
+        maybeStart(context,loader,null,installer);
+    }
+    static void maybeStart(Context context,ClassLoader loader,AntiRevokeCompatibility mapping,Installer installer){
         if(context==null||loader==null||installer==null)return;
         if(!"com.tencent.mm".equals(context.getPackageName()))return;
         if(!STARTED.compareAndSet(false,true))return;
@@ -73,7 +77,10 @@ final class AntiRevokeNativeNotice {
                 }
                 AntiRevokeDexFinder.Target t=targets.get(0);
                 Class<?> owner=Class.forName(t.className,false,loader);
-                Class<?> message=Class.forName("com.tencent.mm.storage.e9",false,loader);
+                if(mapping!=null&&!mapping.matchesInsert(t)){
+                    Log.w(TAG,"ANTI_REVOKE_NOTICE_NATIVE status=unavailable reason=unvalidated_target");return;
+                }
+                Class<?> message=Class.forName(mapping==null?"com.tencent.mm.storage.e9":mapping.message,false,loader);
                 Method match=null;
                 for(Method m:owner.getDeclaredMethods()){
                     if(!m.getName().equals(t.methodName)||!descriptor(m).equals(t.descriptor))continue;
@@ -84,6 +91,18 @@ final class AntiRevokeNativeNotice {
                      ||!match.getParameterTypes()[0].isAssignableFrom(message)
                      ||match.getParameterTypes()[0]==Object.class){
                     Log.w(TAG,"ANTI_REVOKE_NOTICE_NATIVE status=unsupported_insert_signature");return;
+                }
+                if(mapping!=null){
+                    if(match.getReturnType()!=long.class||match.getParameterTypes()[0]!=message
+                        ||Modifier.isAbstract(match.getModifiers())||Modifier.isNative(match.getModifiers())){
+                        Log.w(TAG,"ANTI_REVOKE_NOTICE_NATIVE status=unavailable reason=unvalidated_signature");return;
+                    }
+                    message.getDeclaredConstructor();
+                    boolean converter=false;
+                    for(Class<?> c=message;c!=null;c=c.getSuperclass())try{
+                        c.getDeclaredMethod("convertFrom",ContentValues.class,boolean.class);converter=true;break;
+                    }catch(NoSuchMethodException ignored){}
+                    if(!converter){Log.w(TAG,"ANTI_REVOKE_NOTICE_NATIVE status=unavailable reason=convertFrom_missing");return;}
                 }
                 final Method method=match;
                 installer.install(method);
@@ -101,9 +120,20 @@ final class AntiRevokeNativeNotice {
     static void captureStore(Object receiver){
         Method m=nativeInsert;
         if(receiver==null||m==null||!m.getDeclaringClass().isInstance(receiver))return;
+        rememberStore(receiver,"native_insert");
+    }
+
+    // Passive observation only: the host has already completed its own getter.
+    // This may run before the background insertion-method scan has finished.
+    static void captureGetterStore(Object result,Class<?> expected){
+        if(result==null||expected==null||!expected.isInstance(result))return;
+        rememberStore(result,"native_getter");
+    }
+
+    private static synchronized void rememberStore(Object receiver,String source){
         if(storage.get()==receiver)return;
         storage=new WeakReference<>(receiver);
-        Log.i(TAG,"ANTI_REVOKE_NOTICE_NATIVE status=storage_ready");
+        Log.i(TAG,"ANTI_REVOKE_NOTICE_NATIVE status=storage_ready source="+source);
     }
 
     static void captureDatabase(Object receiver,Object[] args){
@@ -118,7 +148,10 @@ final class AntiRevokeNativeNotice {
             if(c.getName().equals("com.tencent.wcdb.database.SQLiteDatabase")){
                 if(wcdb.get()!=receiver){
                     wcdb=new WeakReference<>(receiver);
-                    Log.i(TAG,"ANTI_REVOKE_NOTICE_DB status=ready");
+                    if (DB_READY_LOGGED.compareAndSet(false, true))
+                        Log.i(TAG,"ANTI_REVOKE_NOTICE_DB status=ready");
+                    else if (Log.isLoggable(TAG, Log.DEBUG))
+                        Log.d(TAG,"ANTI_REVOKE_NOTICE_DB status=ready");
                 }
                 return;
             }
@@ -265,7 +298,7 @@ final class AntiRevokeNativeNotice {
             // The hook supplies a WeChat event object; do not introspect other
             // applications' objects, invoke getters, or serialize chat content.
             if(!cls.getName().startsWith("com.tencent.")
-                    &&!cls.getName().startsWith("l51."))return false;
+                    &&!cls.getName().startsWith("l51.")&&!cls.getName().startsWith("c61."))return false;
             for(Class<?> owner=cls;owner!=null&&owner!=Object.class;owner=owner.getSuperclass()){
                 for(Field field:owner.getDeclaredFields()){
                     if(budget[0]--<=0)return false;
@@ -410,6 +443,7 @@ final class AntiRevokeNativeNotice {
             // arbitrary toString(), no external API calls or message text logs.
             if(!owner.getName().startsWith("com.tencent.") &&
                !owner.getName().startsWith("l51.") &&
+               !owner.getName().startsWith("c61.") &&
                !owner.getName().startsWith("modelbase."))return 0;
             for(Class<?> c=owner;c!=null&&c!=Object.class;c=c.getSuperclass()){
                 for(Field field:c.getDeclaredFields()){

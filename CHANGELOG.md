@@ -1,4 +1,83 @@
+# v2.0.0 — 多版本适配与设置界面重构 (versionCode 26)
+
+- 支持 Google Play 微信 8.0.79 (3183) 与 8.0.80 (3202) 指定构建，未知构建暂停增强 Hook。
+- 保留 20 项功能；独立版本参数、动态定位及离线兼容检查工具。
+- 七分类二级设置、深色主题、精简说明、从属参数折叠；保留设置及原打赏码。
+- 关于页新增 QQ 群 186569587，点击复制群号。
+- 基于 Phase 12 CompileFix 真机验收通过的源码；仅修改版本标识、关于页及发布文档，未变更 Hook 行为。
+- 3202 已获开发者验收；3183 最终回归尚未完成，重要会话部分专项与大型导出压力测试略过。正式 APK 编译、签名及 QQ 入口实机验证待进行。
+
+# v2.0.0-phase12 — Settings UI (versionCode 25)
+
+- Seven category pages with native back navigation, grouped controls, system dark theme and compatibility details.
+- Remove obsolete voice forwarding duration copy and long operation instructions; keep original donation resource in About.
+- Preserve preference keys, ranges, defaults and framework synchronization; subordinate controls collapse without resetting values.
+- No functional Hook changes. CompileFix added the missing Toast import; developer confirmed Android build and device acceptance passed.
+
+# v2.0.0-phase11 — Release preparation (versionCode 24)
+
+- Centralize exact-build route selection and retain the tested 3202 feature gates and 3183 legacy path.
+- Align settings, module metadata and release documentation; reduce repeated recall database INFO logs without changing capture behavior.
+- Preserve all feature mappings and historical analysis notes; add repeatable offline fingerprint and JDK checks.
+- Phase 10: 22/23 UI checklist items marked; developer explicitly waives remaining specialized checks. Log confirms list management, group toggle, one 60-second cycle and vibration request. No claim of exhaustive verification.
+- Phase 11 Android build and final device regression pending; 3183 final regression and large export stress test outstanding.
+
+## v2.0.0 Phase 10 (development)
+
+- Add 3202 priority chat native switch and mute lookup mappings. Preserve live settings, account-scoped storage, and shared DB capture.
+- Phase 9 user acceptance passed; large history stress test remains outstanding.
+- Android build/device acceptance pending.
+
+## v2.0.0 Phase 9 (development)
+
+- Phase 8.1 cold-start recall notice verified on 3202.
+- Chat export candidate: exact-build native preference resource mapping and independent shared DB capture.
+- Priority reminder remains gated. Android build/device verification pending.
+
 # Changelog
+
+## v2.0.0-phase8.1 — Early notice store capture candidate
+
+- Phase 8: 16/16 device checks marked complete; log nevertheless shows first remote recall blocked without notice because store was not ready.
+- 3202 only: observe the host message store getter return during early initialization. Preserve native insert capture as fallback. No forced getter invocation, new host store or direct database write.
+- Cold-start notice behavior still requires real-device verification.
+
+## v2.0.0-phase8 — Anti-revoke candidate
+
+- Phase 7: all 18 real-device checks confirmed.
+- Exact-build revoke and native notice mappings; independently gated runtime anchor scans.
+- Unified 3202 shared DB capture for read-all and recall, even when read-all is disabled. Self/unknown recalls pass through.
+- Candidate only; Android build and device verification pending.
+
+## v2.0.0-phase7 — Voice candidates
+
+- Exact-build voice mapping, duration and forwarding signature checks; runtime candidate only.
+- Phase 6: all 13 real-device checks confirmed; 12 native read calls succeeded, remaining=0.
+
+## v2.0.0-phase6 — Read-all and typing candidates
+
+- Exact-build native read storage mapping, RecyclerView button host detection, and existing read-only preflight/native batch verification.
+- Reuse typing scanner with exact 3202 target confirmation.
+- Keep all other legacy business hooks blocked on 3202.
+
+## v2.0.0-phase5 — Gallery and playback candidates
+
+- Phase 4.1 真机验收通过（8.0.80 RecyclerView 路径及六项列表美化）。
+- 独立 PlaybackCompatibility 参数映射，保留 3183 参数；3202 候选参数经静态 DEX 检查。
+- 3202 单独放行图片数量、语音及视频倍速；复用原有控制逻辑，运行时校验签名。
+- 新增功能尚未真机验证；未知构建仍拦截，其他未适配功能仍停用。
+
+## v2.0.0-phase4.1 — Recycler binding candidate
+
+- Phase 4 真机日志仅显示安装成功，无条目匹配或应用记录；前四项回归正常。
+- 3202 增加 oq5.o#h 的 Recycler 绑定路径，继续保留 ListView 路径和真实布局资源映射。
+- 添加限量绑定诊断，不采集昵称、文本或账号标识。versionCode=16。待 Android 编译及真机验证。
+
+## v2.0.0-phase4 — Chat list compatibility candidate
+
+- Phase 3 开发者真机验收完成；原图 Intent 注入正常，UI 复选框回退未找到控件。
+- 按真实布局建立 3183/3202 独立资源映射，复用列表绑定、行高修正和配置。
+- 3202 仅新增聊天列表候选功能；其他未验证功能继续阻断。versionCode=15。待完整 Android 编译和真机测试。
 
 ## v1.4.0 — Priority Chat Reminder
 

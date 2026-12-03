@@ -35,3 +35,5 @@ Thumbs.db
 *.keystore
 keystore.properties
 local.properties
+/app/debug/
+/app/release/

@@ -131,9 +131,16 @@ final class ChatExportHook {
     }
 
     static void onResumed(Activity activity, boolean exportEnabled, boolean priorityEnabled) {
+        onResumed(activity, exportEnabled, priorityEnabled,
+                ChatExportCompatibility.forAdapter(WeChatCompatibility.Adapter.PLAY_8079));
+    }
+
+    static void onResumed(Activity activity, boolean exportEnabled, boolean priorityEnabled, ChatExportCompatibility mapping) {
+        if (mapping == null) return;
+        PriorityChatCompatibility priorityMapping=PriorityChatCompatibility.forCode(mapping.versionCode);
         String name = activity.getClass().getName();
-        boolean group = name.equals("com.tencent.mm.chatroom.ui.ChatroomInfoUI");
-        if (!group && !name.equals("com.tencent.mm.ui.SingleChatInfoUI")) return;
+        boolean group = name.equals(mapping.groupActivity);
+        if (!group && !name.equals(mapping.singleActivity)) return;
         try {
             Object result = activity.getClass().getMethod("getListView").invoke(activity);
             if (!(result instanceof ListView)) throw new IllegalStateException("No list");
@@ -141,7 +148,7 @@ final class ChatExportHook {
             // ListView may detach an off-screen footer. Track the list rather than
             // searching the visible view tree, which would add duplicate footers.
             synchronized (footerLists) {
-                if (footerLists.containsKey(list)) { if(priorityEnabled)PriorityChatUi.refresh(activity,list.findViewWithTag("zilinvchat_priority_chat_switch"),group); return; }
+                if (footerLists.containsKey(list)) { if(priorityEnabled)PriorityChatUi.refresh(activity,list.findViewWithTag("zilinvchat_priority_chat_switch"),group,priorityMapping); return; }
                 LinearLayout row = new LinearLayout(activity);
                 row.setOrientation(LinearLayout.VERTICAL);
                 // Native full-width preference row, not an Android system Button.
@@ -149,10 +156,10 @@ final class ChatExportHook {
                 row.setPadding(0, dp(activity, 8), 0, dp(activity, 16));
                 if (exportEnabled) {
                     try {
-                        View entry = createNativeExportRow(activity, list);
+                        View entry = createNativeExportRow(activity, list, mapping);
                         entry.setTag(UI_TAG);
                         row.addView(entry, new LinearLayout.LayoutParams(-1, -2));
-                        entry.setOnClickListener(v -> start(activity, group));
+                        entry.setOnClickListener(v -> start(activity, group, mapping));
                         entry.setFocusable(true);
                     } catch (Throwable t) {
                         Log.w(TAG, "UI_SKIPPED group=" + group + " kind=" + kind(t));
@@ -160,7 +167,7 @@ final class ChatExportHook {
                 }
                 if (priorityEnabled) {
                     try {
-                        View priority = PriorityChatUi.create(activity, list, group);
+                        View priority = PriorityChatUi.create(activity, list, group, priorityMapping);
                         row.addView(priority, new LinearLayout.LayoutParams(-1, -2));
                     } catch (Throwable t) {
                         Log.w(PriorityChatUi.TAG, "UI_SKIPPED group=" + group + " kind=" + kind(t));
@@ -174,7 +181,7 @@ final class ChatExportHook {
             Log.w(TAG, "UI_SKIPPED group=" + group + " kind=" + kind(t));
             return;
         }
-        if (exportEnabled) Log.i(TAG, "FOOTER_READY group=" + group);
+        if (exportEnabled) Log.i(TAG, "FOOTER_READY group=" + group + " versionCode=" + mapping.versionCode);
     }
 
     /** Use the same host resource as "Search chat history" / "Chat background".
@@ -182,11 +189,13 @@ final class ChatExportHook {
      *  room_search_chatting_content with layout 0x7f0e15a4 (layout/db2).
      *  Its host title, spacing, background and WeImageView chevron resolve through
      *  WeChat's own theme. Never mutate or reuse a live host preference/view. */
-    private static View createNativeExportRow(Activity activity, ListView list) throws Exception {
-        int layoutId = activity.getResources().getIdentifier("db2", "layout", activity.getPackageName());
+    private static View createNativeExportRow(Activity activity, ListView list, ChatExportCompatibility mapping) throws Exception {
+        int layoutId = activity.getResources().getIdentifier(mapping.layoutName, "layout", activity.getPackageName());
+        if (mapping.versionCode == 3202 && layoutId != mapping.layoutId)
+            throw new IllegalStateException("Unexpected export layout mapping");
         // Prefer the live template's declared layout if the adapter is ready.
         // The fixed name below is the verified GP 3183 resource, not a generic guess.
-        try {
+        if (mapping.versionCode == 3183) try {
             Object screen = activity.getClass().getMethod("getPreferenceScreen").invoke(activity);
             if (screen != null) {
                 Method find = screen.getClass().getMethod("h", String.class);
@@ -208,7 +217,7 @@ final class ChatExportHook {
         LayoutInflater inflater = activity.getLayoutInflater();
         try {
             // Same inflater helper used by Preference.C(ViewGroup) in the supplied APK.
-            Class<?> helper = Class.forName("com.tencent.mm.ui.md", false, activity.getClassLoader());
+            Class<?> helper = Class.forName(mapping.inflaterClass, false, activity.getClassLoader());
             Method method = helper.getMethod("b", Context.class);
             method.setAccessible(true);
             Object result = method.invoke(null, activity);
@@ -216,8 +225,8 @@ final class ChatExportHook {
         } catch (ReflectiveOperationException | RuntimeException ignored) { }
         View entry = inflater.inflate(layoutId, list, false);
         View title = entry.findViewById(android.R.id.title);
-        View arrow = entry.findViewById(0x7f0a5aef);
-        if (!(title instanceof TextView) || arrow == null) {
+        View arrow = entry.findViewById(mapping.arrowId);
+        if (!(title instanceof TextView) || arrow == null || (mapping.versionCode == 3202 && !"com.tencent.mm.ui.widget.imageview.WeImageView".equals(arrow.getClass().getName()))) {
             throw new IllegalStateException("Unexpected native preference row");
         }
         ((TextView) title).setText("导出聊天记录 (TXT)");
@@ -229,13 +238,13 @@ final class ChatExportHook {
         return entry;
     }
 
-    private static void start(Activity activity, boolean group) {
+    private static void start(Activity activity, boolean group, ChatExportCompatibility mapping) {
         // Exact extra names verified in the respective 3183 activity onCreate DEX.
         // Never guess a target from arbitrary extras, UI text or an unfiltered DB query.
         final String talker;
         try {
             Intent intent = activity.getIntent();
-            talker = intent == null ? null : intent.getStringExtra(group ? "RoomInfo_Id" : "Single_Chat_Talker");
+            talker = intent == null ? null : intent.getStringExtra(group ? mapping.groupExtra : mapping.singleExtra);
         } catch (Throwable t) {
             Log.w(TAG, "TARGET_FAILED kind=" + kind(t));
             Toast.makeText(activity, "无法识别当前会话", Toast.LENGTH_SHORT).show();

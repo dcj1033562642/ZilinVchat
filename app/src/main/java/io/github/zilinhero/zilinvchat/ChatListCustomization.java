@@ -22,7 +22,7 @@ import java.util.WeakHashMap;
 import java.util.HashSet;
 import java.util.Set;
 
-/** Chat list customization scoped to the verified WeChat 3183 adapter and row layout. */
+/** Chat list customization scoped to the exact-build adapter and row layout. */
 final class ChatListCustomization {
     static final String TAG = "ZilinChatList";
     static final String[] KEYS = {"chat_hide_divider", "chat_hide_pinned_background", "chat_hide_wecom_label", "chat_hide_preview"};
@@ -30,9 +30,9 @@ final class ChatListCustomization {
     static final String[] DESCRIPTIONS = {"隐藏横线，保留原有高度", "仅浅色模式，保留按压反馈", "仅移除已识别的橙色 @企业名称后缀", "隐藏摘要，保留昵称、时间和状态图标"};
     private static final String LIST = "com.tencent.mm.ui.conversation.ConversationListView";
     private static final String ROW = "com.tencent.mm.ui.conversation.ConversationFolderItemView";
-    private static final int DIVIDER = 0x7f0a1a62, NICK = 0x7f0a4e6e;
+    private final ChatListCompatibility mapping;
     static final String HEIGHT_KEY="chat_row_height_percent", AVATAR_KEY="chat_avatar_size_percent";
-    private static final int INNER=0x7f0a16cd, AVATAR=0x7f0a06fb, TITLE=0x7f0a69cd, PREVIEW=0x7f0a3e1d, TIME=0x7f0a6f4e;
+
     private final boolean divider, pinned, wecom, preview;
     private final int heightPercent, avatarPercent;
     static int percent(SharedPreferences p,String key) {return p==null?100:Math.max(50,Math.min(150,p.getInt(key,100)));}
@@ -40,7 +40,9 @@ final class ChatListCustomization {
     private final Set<String> reported = new HashSet<>();
     private final Method getText, setText;
     static boolean enabled(SharedPreferences p, int i) { return p != null && p.getBoolean(KEYS[i], false); }
-    ChatListCustomization(SharedPreferences p, ClassLoader cl) throws ReflectiveOperationException {
+    ChatListCustomization(SharedPreferences p, ClassLoader cl, ChatListCompatibility mapping) throws ReflectiveOperationException {
+        if(mapping==null)throw new IllegalArgumentException("Unknown build");
+        this.mapping=mapping;
         divider = enabled(p,0); pinned = enabled(p,1); wecom = enabled(p,2); preview=enabled(p,3); heightPercent=percent(p,HEIGHT_KEY); avatarPercent=percent(p,AVATAR_KEY);
         Class<?> text = Class.forName("com.tencent.mm.ui.base.NoMeasuredTextView", false, cl);
         getText = text.getMethod("getText");
@@ -50,12 +52,16 @@ final class ChatListCustomization {
     String config() { return "divider="+divider+" pinned="+pinned+" wecom="+wecom+" preview="+preview+" height="+heightPercent+" avatar="+avatarPercent; }
     private final WeakHashMap<View, Boolean> verifiedLists = new WeakHashMap<>();
     boolean target(View parent) {
-        if (parent == null || !LIST.equals(parent.getClass().getName()) || parent.getId()!=0x7f0a472d) return false;
+        if (parent == null || !LIST.equals(parent.getClass().getName()) || parent.getId()!=mapping.list) return false;
         Boolean known=verifiedLists.get(parent); if(known!=null)return known;
-        try { boolean ok=parent.getContext().getPackageManager().getPackageInfo("com.tencent.mm",0).getLongVersionCode()==3183L; verifiedLists.put(parent,ok); return ok; }
+        try { boolean ok=parent.getContext().getPackageManager().getPackageInfo("com.tencent.mm",0).getLongVersionCode()==mapping.versionCode; verifiedLists.put(parent,ok); return ok; }
         catch (Throwable e) { return false; }
     }
-    private static boolean row(View v) { return v != null && ROW.equals(v.getClass().getName()) && v.getId()==0x7f0a16ce; }
+    void reportBinding(String path, View view) {
+        once("BIND_OBSERVED path="+path+" class="+(view==null?"null":view.getClass().getName())+" id="+(view==null?"null":Integer.toHexString(view.getId())));
+    }
+    boolean acceptsRecyclerRow(View view) { return row(view); }
+    private boolean row(View v) { return v != null && ROW.equals(v.getClass().getName()) && v.getId()==mapping.row; }
     private static final class State {
         Drawable bg; Drawable replacement;
         int left, top, right, bottom;
@@ -72,19 +78,20 @@ final class ChatListCustomization {
         if(s.layout!=null)try {restoreLayout(v,s.layout);}catch(Throwable e){once("RESTORE_LAYOUT_FAILED "+e.getClass().getSimpleName());}
         try { if(s.replacement!=null && v.getBackground()==s.replacement) { v.setBackground(s.bg); v.setPadding(s.left,s.top,s.right,s.bottom); } }
         catch(Throwable e){once("RESTORE_BG_FAILED "+e.getClass().getSimpleName());}
-        try { View line=v.findViewById(DIVIDER); if(line!=null && s.dividerAlpha!=null)line.setAlpha(s.dividerAlpha); }
+        try { View line=v.findViewById(mapping.divider); if(line!=null && s.dividerAlpha!=null)line.setAlpha(s.dividerAlpha); }
         catch(Throwable e){once("RESTORE_DIVIDER_FAILED "+e.getClass().getSimpleName());}
-        try { View nick=v.findViewById(NICK); if(nick!=null && s.originalName!=null && s.changedName!=null) {
+        try { View nick=v.findViewById(mapping.nick); if(nick!=null && s.originalName!=null && s.changedName!=null) {
             Object text=getText.invoke(nick); if(text instanceof CharSequence && s.changedName.contentEquals((CharSequence)text))setText.invoke(nick,s.originalName);
         }} catch(Throwable e){once("RESTORE_NAME_FAILED "+e.getClass().getSimpleName());}
     }
     void apply(View v) {
         if(!row(v))return;
+        once("COMPAT_ROW_MATCH versionCode="+mapping.versionCode);
         // A recycled row is restored before the adapter binds it. Avoid stacking changes.
         if(states.containsKey(v))return;
         State s=new State(); states.put(v,s);
         if(divider)try {
-            View line=v.findViewById(DIVIDER);
+            View line=v.findViewById(mapping.divider);
             if(line!=null){ s.dividerAlpha=line.getAlpha(); line.setAlpha(0f); once("DIVIDER_APPLIED"); }
         }catch(Throwable e){once("DIVIDER_FAILED "+e.getClass().getSimpleName());}
         if(pinned)try {
@@ -106,7 +113,7 @@ final class ChatListCustomization {
         }catch(Throwable e){once("PINNED_FAILED "+e.getClass().getSimpleName());}
         if(preview || heightPercent!=100 || avatarPercent!=100)try {applyLayout(v,s);}catch(Throwable e){once("LAYOUT_FAILED "+e.getClass().getSimpleName()); if(s.layout!=null)try {restoreLayout(v,s.layout);s.layout=null;}catch(Throwable ignored){}}
         if(wecom)try {
-            View nick=v.findViewById(NICK);
+            View nick=v.findViewById(mapping.nick);
             if(nick==null || !getText.getDeclaringClass().isInstance(nick))return;
             Object value=getText.invoke(nick);
             if(!(value instanceof Spanned))return;
@@ -142,7 +149,7 @@ final class ChatListCustomization {
     private static void dimensions(View v,int w,int h){ViewGroup.LayoutParams lp=v.getLayoutParams();if(lp.width!=w||lp.height!=h){lp.width=w;lp.height=h;v.setLayoutParams(lp);}}
     private static int scale(int x,int p){return Math.max(1,Math.round(x*p/100f));}
     private void applyLayout(View row,State state) {
-        View inner=row.findViewById(INNER), avatar=row.findViewById(AVATAR), title=row.findViewById(TITLE), summary=row.findViewById(PREVIEW), time=row.findViewById(TIME);
+        View inner=row.findViewById(mapping.inner), avatar=row.findViewById(mapping.avatar), title=row.findViewById(mapping.title), summary=row.findViewById(mapping.preview), time=row.findViewById(mapping.time);
         ViewGroup box=parent(avatar), column=parent(title), previewBox=parent(summary), bottom=parent(previewBox);
         if(!(inner instanceof LinearLayout) || !(avatar instanceof ImageView) || !(box instanceof RelativeLayout) || parent(box)!=inner || !(title instanceof LinearLayout) || !(column instanceof LinearLayout) || !(previewBox instanceof LinearLayout) || !(bottom instanceof LinearLayout) || parent(bottom)!=column || parent(time)!=title || bottom.getChildCount()!=2 || bottom.getChildAt(0)!=previewBox || !(bottom.getChildAt(1) instanceof LinearLayout)) {once("LAYOUT_SKIP_STRUCTURE");return;}
         LinearLayout titleRow=(LinearLayout)title, textColumn=(LinearLayout)column, status=(LinearLayout)bottom.getChildAt(1);
@@ -189,7 +196,7 @@ final class ChatListCustomization {
         State s=states.get(row);
         if(s==null || s.layout==null || !s.layout.resized)return 0;
         // Expanded folder rows contain an extra native control: do not force their total height.
-        View folderExtra=row.findViewById(0x7f0a16c9);
+        View folderExtra=row.findViewById(mapping.folderExtra);
         if(folderExtra!=null && folderExtra.getVisibility()==View.VISIBLE){once("OUTER_SKIP_EXPANDED_FOLDER");return 0;}
         return s.layout.targetHeight;
     }
@@ -199,12 +206,12 @@ final class ChatListCustomization {
     }
     void reportOuterError(String message){once(message);}
     private void restoreLayout(View row,LayoutState ls){
-        View inner=row.findViewById(INNER), avatar=row.findViewById(AVATAR), title=row.findViewById(TITLE), summary=row.findViewById(PREVIEW);
+        View inner=row.findViewById(mapping.inner), avatar=row.findViewById(mapping.avatar), title=row.findViewById(mapping.title), summary=row.findViewById(mapping.preview);
         ViewGroup box=parent(avatar), column=parent(title), bottom=parent(parent(summary));
         if(ls.movedStatus && title instanceof LinearLayout && bottom instanceof LinearLayout){
             LinearLayout tr=(LinearLayout)title;
             // Identify the moved container by a known native status icon; no text inspection.
-            View icon=row.findViewById(0x7f0a39f7);ViewGroup status=parent(icon);
+            View icon=row.findViewById(mapping.statusIcon);ViewGroup status=parent(icon);
             if(status instanceof LinearLayout && parent(status)==tr){tr.removeView(status);bottom.addView(status,Math.min(ls.statusIndex,bottom.getChildCount()),ls.statusParams);((LinearLayout)status).setGravity(ls.statusGravity);}
         }
         if(ls.hidPreview){if(bottom!=null)bottom.setVisibility(ls.bottomVisibility);if(column instanceof LinearLayout)((LinearLayout)column).setGravity(ls.columnGravity);if(title instanceof LinearLayout)((LinearLayout)title).setGravity(ls.titleGravity);}

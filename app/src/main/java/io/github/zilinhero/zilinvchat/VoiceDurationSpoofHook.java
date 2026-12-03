@@ -20,7 +20,7 @@ final class VoiceDurationSpoofHook {
     private VoiceDurationSpoofHook() {}
 
     static void beforeStorageWrite(Object candidate, int seconds, String method) {
-        if (candidate == null || !"f81.c1".equals(candidate.getClass().getName())) return;
+        if (candidate == null || !VoiceCompatibility.current().record.equals(candidate.getClass().getName())) return;
         if (!VoiceDurationSpoofSettings.valid(seconds)) {
             // Spoof disabled: patch ONLY the native voice record matched to the
             // currently forwarding source and exact target, not other messages.
@@ -42,7 +42,7 @@ final class VoiceDurationSpoofHook {
             if (before != expected) duration.setInt(candidate, expected);
             if (++writes <= 24) {
                 Log.i(TAG,"VOICE_DURATION_APPLY method="+method+" seconds="+seconds
-                        +" beforeEqual="+(before==expected)+" field=f81.c1.l"
+                        +" beforeEqual="+(before==expected)+" field="+VoiceCompatibility.current().record+".l"
                         +" readonlyAudio=true outboundOnly=true");
             }
         } catch (NoSuchFieldException error) { logSkip("field_missing"); }
@@ -53,7 +53,7 @@ final class VoiceDurationSpoofHook {
         try {
             for (StackTraceElement f : Thread.currentThread().getStackTrace()) {
                 String c=f.getClassName();
-                if ("nk0.g".equals(c)||"nk0.j".equals(c)||"nk0.u".equals(c)||"nk0.x".equals(c))
+                if (VoiceCompatibility.current().isOutgoing(c))
                     return true;
             }
         } catch (Throwable ignored) {}

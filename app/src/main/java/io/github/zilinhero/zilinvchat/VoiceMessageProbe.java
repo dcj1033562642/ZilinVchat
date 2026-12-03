@@ -40,7 +40,7 @@ final class VoiceMessageProbe {
         return nestedVoice(tag,0,seen);
     }
     private static boolean validVoice(Object msg) {
-        if (msg==null || !"com.tencent.mm.storage.e9".equals(msg.getClass().getName()))return false;
+        if (msg==null || !VoiceCompatibility.current().message.equals(msg.getClass().getName()))return false;
         Object type=field(msg,"field_type"), direction=field(msg,"field_isSend");
         if (!(type instanceof Number) || ((Number)type).intValue()!=34
                 || !(direction instanceof Number))return false;

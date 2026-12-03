@@ -13,7 +13,6 @@ import java.lang.reflect.Proxy;
 /** Native UI with account-scoped durable selections. */
 final class PriorityChatUi {
     static final String TAG = "ZilinPriority";
-    private static final int SWITCH_ID = 0x7f0a111e;
     private static final String SWITCH_CLASS = "com.tencent.mm.ui.widget.MMSwitchBtn";
     private PriorityChatUi() {}
 
@@ -25,7 +24,8 @@ final class PriorityChatUi {
         return id;
     }
 
-    static View create(Activity activity, ViewGroup parent, boolean group) throws Exception {
+    static View create(Activity activity, ViewGroup parent, boolean group, PriorityChatCompatibility mapping) throws Exception {
+        if (mapping == null) throw new IllegalStateException("Unvalidated priority build");
         String id = target(activity, group);
         PriorityChatStore.Scope scope = PriorityChatStore.open(activity);
         ClassLoader loader = activity.getClassLoader();
@@ -33,17 +33,17 @@ final class PriorityChatUi {
         // The 3183 single/group info XMLs both use CheckBoxPreference for room_placed_to_the_top.
         // Instantiate an entirely separate native preference; never bind or alter the live host row.
         Object item = preference.getConstructor(Context.class).newInstance(activity);
-        preference.getMethod("T", CharSequence.class).invoke(item, "重要会话");
+        preference.getMethod(mapping.titleMethod, CharSequence.class).invoke(item, "重要会话");
         preference.getMethod("W", boolean.class).invoke(item, PriorityChatStore.contains(scope, id));
-        Object rendered = preference.getMethod("t", View.class, ViewGroup.class).invoke(item, null, parent);
+        Object rendered = preference.getMethod(mapping.renderMethod, View.class, ViewGroup.class).invoke(item, null, parent);
         if (!(rendered instanceof View)) throw new IllegalStateException("No native row");
         View row = (View) rendered;
         View title = row.findViewById(android.R.id.title);
-        View toggle = row.findViewById(SWITCH_ID);
+        View toggle = row.findViewById(mapping.switchId);
         if (!(title instanceof TextView) || toggle == null || !SWITCH_CLASS.equals(toggle.getClass().getName()))
             throw new IllegalStateException("Unexpected native checkbox layout");
         ((TextView)title).setText("重要会话");
-        Class<?> listener = Class.forName("mv5.d2", false, loader);
+        Class<?> listener = Class.forName(mapping.listenerClass, false, loader);
         Method setCheck = toggle.getClass().getMethod("setCheck", boolean.class);
         Method setListener = toggle.getClass().getMethod("setSwitchListener", listener);
         // Remove the native preference's listener and replace it with an isolated callback.
@@ -93,11 +93,11 @@ final class PriorityChatUi {
         return row;
     }
 
-    static void refresh(Activity a, View row, boolean group) {
-        if(row==null)return;
+    static void refresh(Activity a, View row, boolean group, PriorityChatCompatibility mapping) {
+        if(row==null || mapping==null)return;
         try {
             String id=target(a,group);PriorityChatStore.Scope scope=PriorityChatStore.open(a);
-            View toggle=row.findViewById(SWITCH_ID);
+            View toggle=row.findViewById(mapping.switchId);
             if(toggle==null)return;
             boolean valid=PriorityChatStore.valid(scope);
             if(valid && row.isEnabled() && toggle.isEnabled())toggle.getClass().getMethod("setCheck",boolean.class).invoke(toggle,PriorityChatStore.contains(scope,id));
