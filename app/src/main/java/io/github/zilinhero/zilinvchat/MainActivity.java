@@ -171,7 +171,7 @@ public final class MainActivity extends Activity {
     }
     private void home() {
         base.addView(makeText("ZilinVchat",28,INK,Typeface.BOLD));
-        TextView motto=makeText("Make WeChat Yours. · v3.1.0",13,SUBTLE,Typeface.NORMAL);
+        TextView motto=makeText("Make WeChat Yours. · v3.1.1",13,SUBTLE,Typeface.NORMAL);
         motto.setPadding(0,dp(2),0,dp(14)); base.addView(motto);
         LinearLayout status = group(base);
         compatCard = makeText(compatTitle,15,INK,Typeface.NORMAL);
@@ -311,7 +311,7 @@ public final class MainActivity extends Activity {
     private void exportSettings(){toggle(section("导出设置"),"启用聊天记录导出","好友及群聊信息页导出 TXT，可筛选时间及消息范围，保存至 Download。",ChatExportHook.KEY,ChatExportHook.enabled(prefs));}
     private void external(String uri){try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(uri)));}catch(Exception e){Toast.makeText(this,"无法打开链接",Toast.LENGTH_SHORT).show();}}
     private void about(){
-        LinearLayout info=section("应用信息");labels(row(info),"当前版本","3.1.0");
+        LinearLayout info=section("应用信息");labels(row(info),"当前版本","3.1.1");
         action(info,"兼容性诊断","查看本空间微信构建及最近运行报告",this::compatibilityDialog);
         labels(row(info),"适配版本","Play 8.0.79 / 8.0.80；国内 8.0.80（指定构建）");
         action(info,"开源协议","MIT",()->external("https://github.com/zilinhero/ZilinVchat/blob/main/LICENSE"));

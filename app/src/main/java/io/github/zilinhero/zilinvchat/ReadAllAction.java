@@ -86,9 +86,10 @@ final class ReadAllAction {
 
     static void onLauncherResumed(Activity activity, int scalePercent, int alphaPercent,
                                   int rightDp, int bottomDp, ReadAllAppearance appearance) {
-        if (activity == null || !activity.getClass().getName().contains("LauncherUI") || !attached.add(activity)) return;
+        if (activity == null || !activity.getClass().getName().contains("LauncherUI")) return;
         if (activity.getWindow() == null || !(activity.getWindow().getDecorView() instanceof FrameLayout)) return;
         FrameLayout decor = (FrameLayout) activity.getWindow().getDecorView();
+        if (!attached.add(activity)) return;
         TextView button = new TextView(activity);
         button.setText("全部已读");
         button.setTextColor(Color.WHITE);
@@ -115,69 +116,22 @@ final class ReadAllAction {
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(buttonWidth, buttonHeight, Gravity.BOTTOM | Gravity.END);
         lp.bottomMargin = dp(activity, safeBottom);
         lp.rightMargin = dp(activity, safeRight);
-        button.setVisibility(View.GONE);
+        // Keep the button measured while hidden; showing it does not wait for another layout.
+        button.setVisibility(View.INVISIBLE);
         decor.addView(button, lp);
-        // Single tap executes immediately. No confirmation dialog or long-press diagnostics.
-        button.setOnClickListener(v -> executeDirectly(activity));
+        ReadAllVisibilityController controller = new ReadAllVisibilityController(
+                activity, decor, button, mapping == null ? null : mapping.recyclerView,
+                dp(activity, safeRight), dp(activity, safeBottom), buttonWidth, buttonHeight,
+                safeScale, () -> attached.remove(activity));
+        // Recheck the page at click time as well, in case a transition is in progress.
+        button.setOnClickListener(v -> { if (controller.refresh()) executeDirectly(activity); });
+        controller.install();
         Log.i(TAG, "READ_ALL_BUTTON_ATTACHED scalePercent=" + safeScale
                 + " alphaPercent=" + safeAlpha + " rightDp=" + safeRight
                 + " bottomDp=" + safeBottom);
-        Runnable poll = new Runnable() {
-            boolean observedHost;
-            @Override public void run() {
-                if (activity.isDestroyed() || !decor.isAttachedToWindow()) {
-                    if(button.getBackground() instanceof LiveBlurBackground)((LiveBlurBackground)button.getBackground()).dispose();
-                    attached.remove(activity);
-                    return;
-                }
-                // Decor size may be unknown at attachment time. Recheck after layout
-                // and when the display rotates, keeping the scaled button on screen.
-                FrameLayout.LayoutParams current = (FrameLayout.LayoutParams) button.getLayoutParams();
-                int intendedRight = ReadAllButtonPlacement.clampMarginPx(
-                        dp(activity, safeRight), decor.getWidth(), buttonWidth, safeScale);
-                int intendedBottom = ReadAllButtonPlacement.clampMarginPx(
-                        dp(activity, safeBottom), decor.getHeight(), buttonHeight, safeScale);
-                if (current.rightMargin != intendedRight || current.bottomMargin != intendedBottom) {
-                    current.rightMargin = intendedRight;
-                    current.bottomMargin = intendedBottom;
-                    button.setLayoutParams(current);
-                }
-                View list = mapping != null && mapping.recyclerView != null
-                        ? findVisibleConversationHost(decor, new int[]{2500})
-                        : findConversationList(decor, new int[]{2500});
-                Rect visibleBounds = new Rect();
-                boolean visible = list != null && list.isShown()
-                        && list.getGlobalVisibleRect(visibleBounds)
-                        && visibleBounds.width() > decor.getWidth() / 2
-                        && visibleBounds.centerX() >= 0
-                        && visibleBounds.centerX() <= decor.getWidth();
-                button.setVisibility(visible ? View.VISIBLE : View.GONE);
-                if (visible && !observedHost) {
-                    observedHost=true;
-                    Log.i(TAG,"READ_ALL_VISIBLE_HOST class="+list.getClass().getName());
-                }
-                decor.postDelayed(this, 1200L);
-            }
-        };
-        decor.postDelayed(poll, 700L);
     }
 
     // The old ListView-only helper remains for the unused legacy SQL UI path.
-    private static View findVisibleConversationHost(View node, int[] budget) {
-        if (node == null || --budget[0] < 0 || !node.isShown()) return null;
-        String name=node.getClass().getName();
-        if (node instanceof ListView && name.contains("ConversationListView")) return node;
-        if (mapping != null && mapping.recyclerView != null && mapping.recyclerView.equals(name)) return node;
-        if (node instanceof ViewGroup) {
-            ViewGroup group=(ViewGroup)node;
-            for (int i=0;i<group.getChildCount() && budget[0]>0;i++) {
-                View hit=findVisibleConversationHost(group.getChildAt(i),budget);
-                if (hit!=null) return hit;
-            }
-        }
-        return null;
-    }
-
     private static ListView findConversationList(View node, int[] budget) {
         if (node == null || --budget[0] < 0) return null;
         if (node instanceof ListView && node.getClass().getName().contains("ConversationListView")) return (ListView) node;

@@ -17,7 +17,7 @@ import android.view.ViewTreeObserver;
 /** Live material behind the native tab content. Never captures or changes the whole window. */
 final class LiveBlurBackground extends Drawable implements View.OnAttachStateChangeListener,
         ViewTreeObserver.OnPreDrawListener, ViewTreeObserver.OnScrollChangedListener,
-        ViewTreeObserver.OnGlobalLayoutListener {
+        ViewTreeObserver.OnGlobalLayoutListener, ViewTreeObserver.OnWindowFocusChangeListener {
     private static final String TAG="ZilinVchat";
     private static final long MIN_FRAME_MS=40L;
     private final View host;
@@ -29,6 +29,8 @@ final class LiveBlurBackground extends Drawable implements View.OnAttachStateCha
     private BackdropRenderer31 renderer;
     private ViewTreeObserver observer;
     private boolean disposed, dirty=true, failed, skipOwnFrame, pending;
+    private boolean wasVisible;
+    private final Runnable settleAfterFocus=() -> restoreRendering("focus_settled");
     private long lastRecord;
     private String lastMode="";
     private int frames;
@@ -54,21 +56,40 @@ final class LiveBlurBackground extends Drawable implements View.OnAttachStateCha
         if(observer.isAlive()){
             observer.addOnPreDrawListener(this);observer.addOnScrollChangedListener(this);
             observer.addOnGlobalLayoutListener(this);
+            observer.addOnWindowFocusChangeListener(this);
         }
-        dirty=true;
+        dirty=true;wasVisible=windowVisible();
     }
     private void detach(){
         if(observer!=null&&observer.isAlive()){
             observer.removeOnPreDrawListener(this);observer.removeOnScrollChangedListener(this);
             observer.removeOnGlobalLayoutListener(this);
+            observer.removeOnWindowFocusChangeListener(this);
         }
-        observer=null;host.removeCallbacks(refresh);pending=false;
+        observer=null;host.removeCallbacks(refresh);host.removeCallbacks(settleAfterFocus);pending=false;
     }
     void dispose(){disposed=true;detach();host.removeOnAttachStateChangeListener(this);renderer=null;}
     @Override public void onViewAttachedToWindow(View v){attach();}
     @Override public void onViewDetachedFromWindow(View v){detach();renderer=null;dirty=true;lastRecord=0;}
+    private boolean windowVisible(){return host.isAttachedToWindow() && host.getWindowVisibility()==View.VISIBLE && host.isShown();}
     private boolean localPath(){return !disposed&&!failed&&blurPx>0&&Build.VERSION.SDK_INT>=31
-            && host.getBackground()==this && host.isShown() && (renderer==null||!renderer.usingNative());}
+            && host.getBackground()==this && windowVisible() && (renderer==null||!renderer.usingNative());}
+    // A retained Activity can regain a different hardware rendering surface without a View detach.
+    // Drop both renderer caches and invalidate the host's display list, not just the Drawable.
+    private void restoreRendering(String reason){
+        if(disposed || blurPx<=0 || Build.VERSION.SDK_INT<31 || !host.isAttachedToWindow())return;
+        host.removeCallbacks(refresh);pending=false;renderer=null;dirty=true;lastRecord=0;skipOwnFrame=false;lastMode="";
+        if(host.getBackground()!=this)return;
+        Log.i(TAG,"NAV_BLUR_RESTORE reason="+reason+" target="+host.getClass().getSimpleName()+" visible="+windowVisible()+" failed="+failed);
+        host.invalidateOutline();invalidateSelf();host.invalidate();
+    }
+    @Override public void onWindowFocusChanged(boolean hasFocus){
+        host.removeCallbacks(settleAfterFocus);
+        if(!hasFocus || disposed || failed)return;
+        restoreRendering("window_focus");
+        // One bounded follow-up after surface/transition settling; never a recurring task.
+        host.postDelayed(settleAfterFocus,120L);
+    }
     private void requestRefresh(){
         if(!localPath())return;
         dirty=true;
@@ -77,6 +98,9 @@ final class LiveBlurBackground extends Drawable implements View.OnAttachStateCha
     @Override public void onScrollChanged(){requestRefresh();}
     @Override public void onGlobalLayout(){requestRefresh();}
     @Override public boolean onPreDraw(){
+        boolean visible=windowVisible();
+        if(visible && !wasVisible && !failed){restoreRendering("visible_again");}
+        wasVisible=visible;
         if(!localPath())return true;
         if(skipOwnFrame){skipOwnFrame=false;return true;}
         // Also follow non-scroll content redraws. Never create an idle invalidation loop.
@@ -96,10 +120,14 @@ final class LiveBlurBackground extends Drawable implements View.OnAttachStateCha
                 c.clipPath(clip);
                 if(renderer==null)renderer=new BackdropRenderer31(host,night);
                 long now=SystemClock.uptimeMillis();
-                if(renderer.drawNative(c,material,getBounds(),radiusPx,blurPx)){
-                    report("native_backdrop",0);return; // material was recorded inside the node
+                if(renderer.drawNative(c,getBounds(),radiusPx,blurPx)){
+                    // The material is deliberately outside the backdrop node. A resumed GPU
+                    // surface must not blur the glass rim or lose its recorded gradient.
+                    report("native_backdrop",0);
+                    material.draw(c);
+                    return;
                 }
-                if(lastRecord==0 || (dirty&&now-lastRecord>=MIN_FRAME_MS)){
+                if(lastRecord==0 || renderer.lostLocalDisplayList() || (dirty&&now-lastRecord>=MIN_FRAME_MS)){
                     long start=SystemClock.uptimeMillis();
                     int sources=renderer.recordLocal(getBounds(),blurPx);
                     lastRecord=now;dirty=false;

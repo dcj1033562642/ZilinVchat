@@ -31,9 +31,13 @@ final class BackdropRenderer31 {
     private final RectF area=new RectF(), projected=new RectF();
     BackdropRenderer31(View host,boolean night){this.host=host;this.night=night;}
     boolean usingNative(){return nativeActive;}
-    boolean hasContent(){return content;}
+    boolean hasContent(){return content && localNode!=null && localNode.hasDisplayList();}
+    boolean lostLocalDisplayList(){return localNode!=null && !localNode.hasDisplayList();}
 
-    boolean drawNative(Canvas out,Drawable glass,Rect b,float corner,float blur) {
+    boolean drawNative(Canvas out,Rect b,float corner,float blur) {
+        if(nativeActive && (nativeNode==null || !nativeNode.hasDisplayList())){
+            nativeNode=null;nativeActive=false;nativeChecked=false;
+        }
         // New public QPR API may not exist in compileSdk 37 or on earlier Android 17 builds.
         // A partially transparent parent can isolate its backdrop; use local recording in that case.
         if(!nativeChecked){
@@ -47,7 +51,9 @@ final class BackdropRenderer31 {
                     outline.setAlpha(1f);node.setOutline(outline);node.setClipToOutline(true);
                     setter.invoke(node,RenderEffect.createBlurEffect(blur,blur,Shader.TileMode.CLAMP));
                     RecordingCanvas rec=node.beginRecording();
-                    try{rec.translate(-b.left,-b.top);glass.draw(rec);}finally{node.endRecording();}
+                    // Keep the node non-empty (near-transparent marker) so HWUI actually
+                    // composites the backdrop; the crisp glass material is drawn by the caller.
+                    try{rec.drawColor(0x01000000);}finally{node.endRecording();}
                     nativeNode=node;nativeActive=true;
                 }catch(Throwable unsupported){nativeNode=null;nativeActive=false;}
             }
@@ -116,7 +122,7 @@ final class BackdropRenderer31 {
         }finally{c.restoreToCount(save);}
     }
     void drawLocal(Canvas c,Rect bounds){
-        if(!content||localNode==null)return;
+        if(!hasContent())return;
         int save=c.save();try{c.translate(bounds.left-pad,bounds.top-pad);c.scale(1f/SCALE,1f/SCALE);c.drawRenderNode(localNode);}finally{c.restoreToCount(save);}
     }
 }
