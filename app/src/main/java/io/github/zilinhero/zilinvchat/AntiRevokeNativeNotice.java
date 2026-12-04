@@ -51,7 +51,6 @@ final class AntiRevokeNativeNotice {
     private static final LinkedHashSet<Long> seen=new LinkedHashSet<>();
     private static final LinkedHashSet<Long> committed=new LinkedHashSet<>();
     private static final int CACHE_MAX=256;
-    private static final String NOTICE="对方尝试撤回了一条消息（已阻止）";
 
     private AntiRevokeNativeNotice(){}
 
@@ -333,13 +332,13 @@ final class AntiRevokeNativeNotice {
         return SELF_RECALL_ZH.matcher(text).find()||SELF_RECALL_EN.matcher(text).find();
     }
 
-    static void onBlocked(RevokeEvent original){
+    static void onBlocked(RevokeEvent original,String noticeText){
         if(original==null||original.direction!=Direction.INCOMING)return;
         try {
             if(!take(seen,original.serverId)){
                 Log.i(TAG,"ANTI_REVOKE_NOTICE status=skip reason=duplicate");return;
             }
-            if(!insertFor(original))release(original.serverId);
+            if(!insertFor(original,noticeText))release(original.serverId);
         }catch(Throwable e){
             release(original.serverId);
             Log.w(TAG,"ANTI_REVOKE_NOTICE status=skip reason=exception kind="
@@ -471,7 +470,7 @@ final class AntiRevokeNativeNotice {
         return false;
     }
 
-    private static boolean insertFor(RevokeEvent original){
+    private static boolean insertFor(RevokeEvent original,String noticeText){
         Object store=storage.get();
         Method insert=nativeInsert;
         Class<?> msg=msgClass;
@@ -507,7 +506,8 @@ final class AntiRevokeNativeNotice {
             v.put("status",3);
             v.put("createTime",displayTime);
             v.put("talker",original.talker);
-            v.put("content",NOTICE);
+            String content=AntiRevokeNoticeText.resolve(noticeText);
+            v.put("content",content);
             Constructor<?> ctor=msg.getDeclaredConstructor();
             ctor.setAccessible(true);
             Object record=ctor.newInstance();
@@ -531,7 +531,8 @@ final class AntiRevokeNativeNotice {
             }
             inserted=true;
             Log.i(TAG,"ANTI_REVOKE_NOTICE status=inserted native=true type=10000"
-                +" placement=original_time_plus_1ms originalPreserved=true");
+                +" placement=original_time_plus_1ms originalPreserved=true"
+                +" noticeMode="+(AntiRevokeNoticeText.DEFAULT.equals(content)?"default":"custom"));
             return true;
         }catch(Throwable e){
             Log.w(TAG,"ANTI_REVOKE_NOTICE status=skip reason=native_insertion_failed kind="

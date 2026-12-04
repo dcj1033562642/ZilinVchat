@@ -2,9 +2,7 @@ package io.github.zilinhero.zilinvchat;
 
 import android.app.Activity;
 import android.content.res.Configuration;
-import android.graphics.Color;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
 import android.util.Log;
 import android.widget.FrameLayout;
 import android.view.Gravity;
@@ -38,7 +36,7 @@ final class FloatingNavHook {
 
     private FloatingNavHook() {}
 
-    static void onLauncherResumed(Activity activity, int scalePercent, int alphaPercent) {
+    static void onLauncherResumed(Activity activity, int scalePercent, int alphaPercent, NavAppearance appearance) {
         if (!activity.getClass().getName().contains("LauncherUI")) return;
         final float visualScale = FloatingNavSettings.clampScale(scalePercent) / 100f;
         final float visualAlpha = FloatingNavSettings.clampAlpha(alphaPercent) / 100f;
@@ -59,7 +57,7 @@ final class FloatingNavHook {
                 attempts++;
                 View bar = findNativeTabBar(decor, new int[]{2600});
                 if (bar != null && bar.getWidth() > 0 && bar.getHeight() > 0) {
-                    if (restyleBar(bar, visualScale, visualAlpha)) return;
+                    if (restyleBar(bar, visualScale, visualAlpha, appearance)) return;
                     // A known but unsupported layout should not be forced.
                     scheduled.remove(activity);
                     return;
@@ -90,7 +88,7 @@ final class FloatingNavHook {
         return null;
     }
 
-    private static boolean restyleBar(View bar, float visualScale, float visualAlpha) {
+    private static boolean restyleBar(View bar, float visualScale, float visualAlpha, NavAppearance appearance) {
         ViewParent actualParent = bar.getParent();
         ViewGroup.LayoutParams actualParams = bar.getLayoutParams();
         // Layout adaptation is intentionally restricted to the known FrameLayout case.
@@ -134,11 +132,7 @@ final class FloatingNavHook {
         try {
             final boolean night = (bar.getResources().getConfiguration().uiMode
                     & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-            GradientDrawable pill = new GradientDrawable();
-            pill.setShape(GradientDrawable.RECTANGLE);
-            pill.setColor(night ? Color.rgb(40, 41, 45) : Color.rgb(244, 245, 247));
-            pill.setCornerRadius(dp(bar, 38));
-            pill.setStroke(dp(bar, 1), night ? 0x48FFFFFF : 0x1C000000);
+            AppearanceSpec spec = appearance.spec(night);
 
             params.width = newWidth;
             params.height = newHeight;
@@ -148,8 +142,8 @@ final class FloatingNavHook {
             params.rightMargin = 0;
             params.topMargin = 0;
             bar.setLayoutParams(params);
-            bar.setBackground(pill);
-            bar.setElevation(dp(bar, 7));
+            AppearanceEngine.applyNavigation(bar, appearance, night);
+            Log.i(TAG, "APPEARANCE_APPLIED target=navigation preset=" + appearance.preset + " radiusDp=" + spec.cornerDp + " backgroundPercent=" + (appearance.preset==0?100:appearance.opacity) + " strokeDp=" + spec.strokeDp + " elevationDp=" + spec.elevationDp + " gapDp=" + appearance.gap + " showLabels=" + appearance.showLabels + " blurDp=" + appearance.blurDp + " night=" + night);
             // Android applies the same transform to rendering and hit-testing.
             // This scales the existing four clickable tabs instead of replacing clicks.
             // Pivot defaults to the centre, so the floating pill stays centred.
@@ -158,6 +152,9 @@ final class FloatingNavHook {
             // Apply transparency to the entire pill (background, icons and labels).
             bar.setAlpha(visualAlpha);
             bar.requestLayout();
+            // Phase 5b: native child surfaces must not cover the custom material.
+            // Keep legacy background behavior when labels are shown; repair the row in all styles.
+            NavLayerGuard.install(bar, night, appearance);
             Log.i(TAG, "NAV_STYLE_APPLIED width=" + newWidth
                     + " height=" + newHeight + " bottomMargin=" + dp(bar, 14)
                     + " night=" + night);
@@ -187,6 +184,7 @@ final class FloatingNavHook {
                 params.rightMargin = origRightMargin;
                 params.topMargin = origTopMargin;
                 bar.setLayoutParams(params);
+                if(bar.getBackground() instanceof LiveBlurBackground) ((LiveBlurBackground)bar.getBackground()).dispose();
                 bar.setBackground(origBackground);
                 bar.setElevation(origElevation);
                 bar.setScaleX(origScaleX);

@@ -70,6 +70,8 @@ public final class ModuleApp extends Application implements XposedServiceHelper.
             editor.putBoolean(FloatingNavSettings.KEY, FloatingNavSettings.enabled(local));
             editor.putInt(FloatingNavSettings.KEY_ALPHA_PERCENT, FloatingNavSettings.alphaPercent(local));
             editor.putInt(FloatingNavSettings.KEY_SCALE_PERCENT, FloatingNavSettings.scalePercent(local));
+            NavAppearanceSettings.write(editor,NavAppearanceSettings.read(local));
+            ReadAllAppearanceSettings.write(editor,ReadAllAppearanceSettings.read(local));
             editor.putBoolean(ReadAllSettings.KEY, ReadAllSettings.enabled(local));
             editor.putInt(ReadAllSettings.KEY_ALPHA_PERCENT, ReadAllSettings.alphaPercent(local));
             editor.putInt(ReadAllSettings.KEY_SCALE_PERCENT, ReadAllSettings.scalePercent(local));
@@ -85,6 +87,7 @@ public final class ModuleApp extends Application implements XposedServiceHelper.
             editor.putBoolean(ChatExportHook.KEY, ChatExportHook.enabled(local));
             PriorityChatSettings.mirror(local,editor);
             editor.putBoolean(AntiRevokeNoticeSettings.KEY,AntiRevokeNoticeSettings.enabled(local));
+            editor.putString(AntiRevokeNoticeSettings.KEY_CUSTOM_TEXT,AntiRevokeNoticeSettings.customText(local));
             // Remove the obsolete remote key so the framework holds only four settings.
             for (int i=0;i<ChatListCustomization.KEYS.length;i++) editor.putBoolean(ChatListCustomization.KEYS[i],ChatListCustomization.enabled(local,i));
             editor.putInt(ChatListCustomization.HEIGHT_KEY,ChatListCustomization.percent(local,ChatListCustomization.HEIGHT_KEY));

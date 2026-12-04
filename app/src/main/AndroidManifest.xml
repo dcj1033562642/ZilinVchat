@@ -10,6 +10,7 @@
             android:exported="true"
             android:directBootAware="true" />
         <provider android:name=".PriorityChatBridge" android:authorities="${applicationId}.priority" android:exported="true" />
+        <provider android:name=".DiagnosticsBridge" android:authorities="${applicationId}.diagnostics" android:exported="true" />
         <!-- Keep settings reachable even when the launcher alias is disabled. -->
         <activity android:name=".MainActivity" android:exported="true" android:enableOnBackInvokedCallback="false">
             <intent-filter>

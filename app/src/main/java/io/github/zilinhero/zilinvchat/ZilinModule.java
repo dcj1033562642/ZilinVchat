@@ -53,11 +53,54 @@ public final class ZilinModule extends XposedModule {
     }
     private final Set<View> observed = Collections.newSetFromMap(new WeakHashMap<>());
     private SharedPreferences remotePreferences;
+    private RuntimeDiagnostics diagnostics;
+
+    // Diagnostics are isolated from routing and never prevent the original callback.
+    private void prepareDiagnostics() {
+        if (!WECHAT.equals(android.app.Application.getProcessName())) return;
+        try {
+            if (diagnostics != null) return;
+            diagnostics = new RuntimeDiagnostics();
+            final RuntimeDiagnostics d = diagnostics;
+            // onPackageReady can run before an Application context exists.
+            try {
+                Class<?> at = Class.forName("android.app.ActivityThread");
+                Method current = at.getDeclaredMethod("currentApplication");
+                current.setAccessible(true);
+                Object app = current.invoke(null);
+                if (app instanceof Context && WECHAT.equals(((Context) app).getPackageName())) d.context=(Context)app;
+            } catch (Throwable ignored) { }
+            if (d.context == null) {
+                Method lifecycle=Instrumentation.class.getDeclaredMethod("callApplicationOnCreate",android.app.Application.class);
+                hook(lifecycle).intercept(chain -> {
+                    Object result=chain.proceed();
+                    try {
+                        Object app=chain.getArg(0);
+                        if(app instanceof Context && WECHAT.equals(((Context)app).getPackageName())) {
+                            d.context=(Context)app; d.publish(d.context,remotePreferences);
+                        }
+                    } catch(Throwable t) { Log.w(TAG,"DIAG_LIFECYCLE_FAILED kind="+t.getClass().getSimpleName()); }
+                    return result;
+                });
+            }
+        } catch(Throwable t) { Log.w(TAG,"DIAG_PREPARE_FAILED kind="+t.getClass().getSimpleName()); }
+    }
+    private void diagnosticLog(int priority,String tag,String message) {
+        if(priority==Log.INFO)Log.i(tag,message); else if(priority==Log.WARN)Log.w(tag,message); else Log.e(tag,message);
+        try { if(diagnostics!=null)diagnostics.observe(tag,message); } catch(Throwable ignored) { }
+    }
+    private void diagnosticLog(int priority,String tag,String message,Throwable error) {
+        if(priority==Log.INFO)Log.i(tag,message,error); else if(priority==Log.WARN)Log.w(tag,message,error); else Log.e(tag,message,error);
+        try { if(diagnostics!=null)diagnostics.observe(tag,message); } catch(Throwable ignored) { }
+    }
+    private void diagState(String feature,String state) {
+        try { if(diagnostics!=null)diagnostics.state(feature,state); } catch(Throwable ignored) { }
+    }
     private final OriginalImageHook originalImageHook = new OriginalImageHook();
     private volatile boolean[] enabledFeatures = HideSettings.DEFAULTS.clone();
 
     @Override public void onModuleLoaded(ModuleLoadedParam param) {
-        Log.i(TAG, "ZilinVchat v3.0.0 loaded");
+        Log.i(TAG, "ZilinVchat v" + RuntimeDiagnostics.VERSION + " loaded");
         try {
             remotePreferences = getRemotePreferences(HideSettings.REMOTE_GROUP);
             Log.i(TAG, "REMOTE_PREFS_OPEN_OK");
@@ -69,20 +112,23 @@ public final class ZilinModule extends XposedModule {
     @Override public void onPackageReady(PackageReadyParam param) {
         try {
             if (!WECHAT.equals(param.getPackageName())) return;
+            prepareDiagnostics();
             android.content.pm.ApplicationInfo host = param.getApplicationInfo();
             String fingerprint;
             try {
                 fingerprint = WeChatBuildFingerprint.of(host.sourceDir, host.splitSourceDirs);
             } catch (Throwable t) {
+                if(diagnostics!=null){diagnostics.fingerprintError=t instanceof java.io.IOException && "unmapped_split_dex".equals(t.getMessage())?"unmapped_split_dex":t.getClass().getSimpleName();diagnostics.routeState="fingerprint_failed";}
                 Log.w(TAG, "COMPAT_DETECT_FAILED kind=" + t.getClass().getSimpleName());
                 return;
             }
             WeChatCompatibility.Adapter compatAdapter = WeChatCompatibility.resolve(fingerprint);
-            Log.i(TAG, "COMPAT_BUILD adapter=" + compatAdapter.name() + " versionName=" + compatAdapter.versionName
-                    + " versionCode=" + compatAdapter.versionCode + " fingerprint=" + fingerprint
+            Log.i(TAG, "COMPAT_BUILD adapter=" + compatAdapter.name() + " expectedVersionName=" + compatAdapter.versionName
+                    + " expectedVersionCode=" + compatAdapter.versionCode + " fingerprint=" + fingerprint
                     + " user=" + android.os.Process.myUserHandle().toString()
                     + " process=" + android.app.Application.getProcessName());
             WeChatCompatibility.Route route = WeChatCompatibility.routeFor(compatAdapter);
+            if(diagnostics!=null){diagnostics.fingerprint=fingerprint;diagnostics.adapter=compatAdapter.name();diagnostics.route=route.name();diagnostics.routeState=route==WeChatCompatibility.Route.BLOCKED?"unvalidated_build":"allowed";}
             if (route == WeChatCompatibility.Route.CN_3220_VERSIONED) {
                 if (WECHAT.equals(android.app.Application.getProcessName())) {
                     Log.i(TAG, "COMPAT_HOOK_GATE status=allowed route=CN_3220_VERSIONED adapter=CN_8080 process=main");
@@ -197,6 +243,7 @@ public final class ZilinModule extends XposedModule {
             try {noticeEnabled=AntiRevokeNoticeSettings.enabled(remotePreferences);}
             catch(Throwable t) {Log.w(TAG,"ANTI_REVOKE_NOTICE_CONFIG_READ_FAILED kind="+t.getClass().getSimpleName());}
             final boolean antiRevokeNoticeEnabled=antiRevokeEnabled && noticeEnabled;
+            final String noticeText=AntiRevokeNoticeSettings.text(remotePreferences);
             Log.i(TAG,"ANTI_REVOKE_NOTICE_CONFIG enabled="+antiRevokeNoticeEnabled);
             
             boolean voiceDefaultOn = false;
@@ -207,6 +254,18 @@ public final class ZilinModule extends XposedModule {
             catch (Throwable t) { Log.w(TAG, "VIDEO_DEFAULT_SPEED_CONFIG_READ_FAILED", t); }
             if (voiceDefaultOn) installDefaultVoiceSpeed(param.getClassLoader(), compatAdapter);
             if (videoDefaultOn) installDefaultVideoSpeed(param.getClassLoader(), compatAdapter);
+            diagState("HIDE_ME",hideAny?"configured_enabled":"configured_disabled");
+            diagState("FLOATING_NAV",floatingNavEnabled?"configured_enabled":"configured_disabled");
+            diagState("WXID_PROFILE",wxidEnabled?"configured_enabled":"configured_disabled");
+            diagState("ORIGINAL_IMAGE",originalImageEnabled?"configured_enabled":"configured_disabled");
+            diagState("GALLERY_LIMIT",galleryLimitEnabled?"configured_enabled":"configured_disabled");
+            diagState("READ_ALL",readAllEnabled?"configured_enabled":"configured_disabled");
+            diagState("VOICE_FORWARD",voiceForwardEnabled?"configured_enabled":"configured_disabled");
+            diagState("VOICE_DURATION",durationSpoofEnabled?"configured_enabled":"configured_disabled");
+            diagState("BLOCK_TYPING",typingBlockEnabled?"configured_enabled":"configured_disabled");
+            diagState("ANTI_REVOKE",antiRevokeEnabled?"configured_enabled":"configured_disabled");
+            if(!voiceDefaultOn)diagState("VOICE_SPEED","configured_disabled");
+            if(!videoDefaultOn)diagState("VIDEO_SPEED","configured_disabled");
             final boolean nativeVoiceEnabled = voiceForwardEnabled;
             if (voiceForwardEnabled) {
                 VoiceRelayNativeForward.init(param.getClassLoader());
@@ -230,6 +289,8 @@ public final class ZilinModule extends XposedModule {
             final boolean chatExportProbe = WECHAT.equals(android.app.Application.getProcessName()) && probeRequested;
             Log.i(ChatExportHook.TAG, "CONFIG enabled=" + chatExportProbe);
             final boolean priorityUi = WECHAT.equals(android.app.Application.getProcessName());
+            diagState("CHAT_EXPORT",chatExportProbe?"configured_enabled":"configured_disabled");
+            diagState("PRIORITY_CHAT",priorityUi?"eligible_live_config":"not_observed");
 
             if (readAllEnabled || antiRevokeEnabled || chatExportProbe || priorityUi)
                 installSharedDatabaseCapture(param.getClassLoader(), readAllEnabled, antiRevokeEnabled, chatExportProbe, priorityUi);
@@ -264,8 +325,8 @@ public final class ZilinModule extends XposedModule {
                         }
                         if (activity.getClass().getName().contains("LauncherUI")) {
                             if (hideAny) observe(activity);
-                            if (floatingNavEnabled) FloatingNavHook.onLauncherResumed(activity, floatingScalePercent, floatingAlphaPercent);
-                            if (readAllEnabled) ReadAllAction.onLauncherResumed(activity, readScale, readAlpha, readRight, readBottom);
+                            if (floatingNavEnabled) FloatingNavHook.onLauncherResumed(activity, floatingScalePercent, floatingAlphaPercent, NavAppearanceSettings.read(remotePreferences));
+                            if (readAllEnabled) ReadAllAction.onLauncherResumed(activity, readScale, readAlpha, readRight, readBottom,ReadAllAppearanceSettings.read(remotePreferences));
                         }
                         if (typingBlockEnabled) {
                             TypingStatusHook.maybeStart(activity, param.getClassLoader(), target -> {
@@ -302,7 +363,7 @@ public final class ZilinModule extends XposedModule {
                                     }
                                     AntiRevokeHook.blocked();
                                     if(antiRevokeNoticeEnabled){
-                                        try {AntiRevokeNativeNotice.onBlocked(event);}
+                                        try {AntiRevokeNativeNotice.onBlocked(event,noticeText);}
                                         catch(Throwable e){
                                             Log.w(TAG,"ANTI_REVOKE_NOTICE status=skip reason=callback_exception kind="+e.getClass().getSimpleName());
                                         }
@@ -330,10 +391,13 @@ public final class ZilinModule extends XposedModule {
                 }
                 return result;
             });
-            Log.i(TAG, "HOOK_OK Activity.onPostResume");
+            diagnosticLog(Log.INFO,TAG, "HOOK_OK Activity.onPostResume");
             Log.i("ZilinChatProbe", "PHASE1B_HOOK_OK");
         } catch (Throwable t) {
-            Log.e(TAG, "HOOK_FAILED Activity.onPostResume", t);
+            diagnosticLog(Log.ERROR,TAG, "HOOK_FAILED Activity.onPostResume", t);
+            if(diagnostics!=null)diagnostics.routeState="route_error";
+        } finally {
+            try { if(diagnostics!=null && diagnostics.context!=null)diagnostics.publish(diagnostics.context,remotePreferences); } catch(Throwable ignored) { }
         }
     }
 
@@ -342,8 +406,8 @@ public final class ZilinModule extends XposedModule {
     private void installCnVersionedHooks(ClassLoader loader, WeChatCompatibility.Adapter adapter) {
         if (adapter != WeChatCompatibility.Adapter.CN_8080 || cnVersionedInstalled) return;
         if (remotePreferences == null) try { remotePreferences = getRemotePreferences(HideSettings.REMOTE_GROUP); }
-        catch (Throwable t) { Log.w(TAG,"CN3_GATE status=blocked reason=prefs_unavailable"); return; }
-        if (remotePreferences == null) { Log.w(TAG,"CN3_GATE status=blocked reason=prefs_unavailable"); return; }
+        catch (Throwable t) { diagnosticLog(Log.WARN,TAG,"CN3_GATE status=blocked reason=prefs_unavailable"); return; }
+        if (remotePreferences == null) { diagnosticLog(Log.WARN,TAG,"CN3_GATE status=blocked reason=prefs_unavailable"); return; }
         final boolean launcher = candidateClass(loader,"com.tencent.mm.ui.LauncherUI",Activity.class);
         if (launcher && WeChatCompatibility.allowsVersionedUi(adapter, WeChatCompatibility.Feature.CHAT_LIST)) {
             installChatListHooks(loader, adapter);
@@ -372,10 +436,17 @@ public final class ZilinModule extends XposedModule {
             if (profile && WeChatCompatibility.allowsVersionedUi(adapter,WeChatCompatibility.Feature.WXID_PROFILE))
                 wxidEnabled=WxidSettings.enabled(remotePreferences);
         } catch (Throwable t) { wxidEnabled=false; Log.w(TAG,"CN3_CONFIG_ERROR feature=WXID_PROFILE kind="+t.getClass().getSimpleName()); }
+        diagState("HIDE_ME",!launcher||!me?"target_unavailable":hideEnabled?"preflight_ready":"disabled_or_config_error");
+        diagState("FLOATING_NAV",!launcher||!nav?"target_unavailable":navEnabled?"preflight_ready":"disabled_or_config_error");
+        diagState("WXID_PROFILE",!profile?"target_unavailable":wxidEnabled?"preflight_ready":"disabled_or_config_error");
         final boolean originalOn=cnMediaEnabled(adapter, WeChatCompatibility.Feature.ORIGINAL_IMAGE);
         final boolean galleryOn=cnMediaEnabled(adapter, WeChatCompatibility.Feature.GALLERY_LIMIT);
         final boolean voiceOn=cnMediaEnabled(adapter, WeChatCompatibility.Feature.VOICE_SPEED);
         final boolean videoOn=cnMediaEnabled(adapter, WeChatCompatibility.Feature.VIDEO_SPEED);
+        diagState("ORIGINAL_IMAGE",originalOn?"configured_enabled":"disabled_or_config_error");
+        diagState("GALLERY_LIMIT",galleryOn?"configured_enabled":"disabled_or_config_error");
+        if(!voiceOn)diagState("VOICE_SPEED","disabled_or_config_error");
+        if(!videoOn)diagState("VIDEO_SPEED","disabled_or_config_error");
         Log.i(TAG,"CN4_CONFIG original="+originalOn+" gallery="+galleryOn+" voice="+voiceOn+" video="+videoOn);
         if (originalOn || galleryOn) try { installGalleryStartHooks(originalOn,galleryOn); }
         catch(Throwable t) { Log.w(TAG,"CN4_GALLERY_START_FAILED kind="+t.getClass().getSimpleName()); }
@@ -395,15 +466,15 @@ public final class ZilinModule extends XposedModule {
                 readBottom=ReadAllSettings.bottomDp(remotePreferences);
                 read=installVersionedReadAll(loader, adapter);
             }
-            Log.i(TAG,"COMPAT_FEATURE id=READ_ALL state="+(read?"preflight_ready":"disabled_or_unavailable"));
-        } catch (Throwable t) { read=false; Log.w(TAG,"COMPAT_FEATURE id=READ_ALL state=install_error kind="+t.getClass().getSimpleName()); }
+            diagnosticLog(Log.INFO,TAG,"COMPAT_FEATURE id=READ_ALL state="+(read?"preflight_ready":"disabled_or_unavailable"));
+        } catch (Throwable t) { read=false; diagnosticLog(Log.WARN,TAG,"COMPAT_FEATURE id=READ_ALL state=install_error kind="+t.getClass().getSimpleName()); }
         final TypingCompatibility typingMapping=TypingCompatibility.forAdapter(adapter);
         boolean typing = false;
         try {
             typing=typingMapping!=null && WeChatCompatibility.allowsVersionedBusiness(adapter, WeChatCompatibility.BusinessFeature.BLOCK_TYPING)
                     && TypingStatusSettings.enabled(remotePreferences);
-            Log.i(TAG,"COMPAT_FEATURE id=BLOCK_TYPING state="+(typing?"preflight_ready":"disabled"));
-        } catch (Throwable t) { typing=false; Log.w(TAG,"COMPAT_FEATURE id=BLOCK_TYPING state=config_error kind="+t.getClass().getSimpleName()); }
+            diagnosticLog(Log.INFO,TAG,"COMPAT_FEATURE id=BLOCK_TYPING state="+(typing?"preflight_ready":"disabled"));
+        } catch (Throwable t) { typing=false; diagnosticLog(Log.WARN,TAG,"COMPAT_FEATURE id=BLOCK_TYPING state=config_error kind="+t.getClass().getSimpleName()); }
         boolean voiceForward=false;
         if (VoiceCompatibility.select(adapter)) try {
             VoiceCompatibility voice=VoiceCompatibility.current();
@@ -414,14 +485,14 @@ public final class ZilinModule extends XposedModule {
             if ((wantForward||wantSpoof) && validateVoiceDuration(loader,voice)) {
                 durationReady=installVoiceDurationSpoofHooks(loader,seconds);
             }
-            Log.i(TAG,"COMPAT_FEATURE id=VOICE_DURATION state="+(durationReady?(wantSpoof?"preflight_ready":"relay_only"):"disabled_or_unavailable"));
+            diagnosticLog(Log.INFO,TAG,"COMPAT_FEATURE id=VOICE_DURATION state="+(durationReady?(wantSpoof?"preflight_ready":"relay_only"):"disabled_or_unavailable"));
             if (wantForward && durationReady && validateVoiceForward(loader,voice)) {
                 VoiceRelayNativeForward.init(loader);
                 VoiceRelayNativeForward.configureDurationSpoof(wantSpoof);
                 installVoiceNativeForwardHooks(loader);
                 voiceForward=installVoiceForwardHooks(loader);
             }
-            Log.i(TAG,"COMPAT_FEATURE id=VOICE_FORWARD state="+(voiceForward?"preflight_ready":"disabled_or_unavailable"));
+            diagnosticLog(Log.INFO,TAG,"COMPAT_FEATURE id=VOICE_FORWARD state="+(voiceForward?"preflight_ready":"disabled_or_unavailable"));
         } catch(Throwable t) { Log.w(TAG,"COMPAT_VOICE_GATE status=failed kind="+t.getClass().getSimpleName()); }
         final AntiRevokeCompatibility recallMapping=AntiRevokeCompatibility.forAdapter(adapter);
         boolean recall=false, recallNotice=false;
@@ -431,7 +502,8 @@ public final class ZilinModule extends XposedModule {
             recallNotice=recall && AntiRevokeNoticeSettings.enabled(remotePreferences);
         } catch(Throwable t) { recall=false;recallNotice=false;Log.w(TAG,"ANTI_REVOKE_CONFIG_READ_FAILED kind="+t.getClass().getSimpleName()); }
         final boolean recallOn=recall, recallNoticeOn=recallNotice;
-        Log.i(TAG,"COMPAT_FEATURE id=ANTI_REVOKE state="+(recallOn?"preflight_ready":"disabled")+" notice="+recallNoticeOn);
+        final String noticeText=AntiRevokeNoticeSettings.text(remotePreferences);
+        diagnosticLog(Log.INFO,TAG,"COMPAT_FEATURE id=ANTI_REVOKE state="+(recallOn?"preflight_ready":"disabled")+" notice="+recallNoticeOn);
         final ChatExportCompatibility exportMapping=ChatExportCompatibility.forAdapter(adapter);
         boolean export=false;
         try {
@@ -455,7 +527,7 @@ public final class ZilinModule extends XposedModule {
             }
         } catch(Throwable t) { Log.w(ChatExportHook.TAG,"COMPAT_PREFLIGHT status=failed kind="+t.getClass().getSimpleName()); }
         final boolean exportOn=export;
-        Log.i(TAG,"COMPAT_FEATURE id=CHAT_EXPORT state="+(exportOn?"preflight_ready":"disabled_or_unavailable"));
+        diagnosticLog(Log.INFO,TAG,"COMPAT_FEATURE id=CHAT_EXPORT state="+(exportOn?"preflight_ready":"disabled_or_unavailable"));
         // Install for a verified build even when the master toggle is off: settings are live.
         final PriorityChatCompatibility priorityMapping=PriorityChatCompatibility.forAdapter(adapter);
         boolean priority=false;
@@ -493,7 +565,7 @@ public final class ZilinModule extends XposedModule {
             }
         } catch(Throwable t) { Log.w(PriorityChatUi.TAG,"COMPAT_PREFLIGHT status=failed kind="+t.getClass().getSimpleName()); }
         final boolean priorityOn=priority;
-        Log.i(TAG,"COMPAT_FEATURE id=PRIORITY_CHAT state="+(priorityOn?"preflight_ready":"unavailable"));
+        diagnosticLog(Log.INFO,TAG,"COMPAT_FEATURE id=PRIORITY_CHAT state="+(priorityOn?"preflight_ready":"unavailable"));
         if (read || recallOn || exportOn || priorityOn) installSharedDatabaseCapture(loader,read,recallOn,exportOn,priorityOn);
         if(recallNoticeOn && recallMapping!=null && recallMapping.storeGetterOwner()!=null) try {
             Class<?> owner=Class.forName(recallMapping.storeGetterOwner(),false,loader);
@@ -529,7 +601,7 @@ public final class ZilinModule extends XposedModule {
                 Object result=chain.proceed();
                 if (home && hideOn) try { observe(a); }
                 catch(Throwable t) { Log.w(TAG,"CN3_CALLBACK_ERROR feature=HIDE_ME kind="+t.getClass().getSimpleName()); }
-                if (home && navOn) try { FloatingNavHook.onLauncherResumed(a,navScale,navAlpha); }
+                if (home && navOn) try { FloatingNavHook.onLauncherResumed(a,navScale,navAlpha,NavAppearanceSettings.read(remotePreferences)); }
                 catch(Throwable t) { Log.w(TAG,"CN3_CALLBACK_ERROR feature=FLOATING_NAV kind="+t.getClass().getSimpleName()); }
                 if (host && wxidOn && "com.tencent.mm.plugin.profile.ui.ContactInfoUI".equals(a.getClass().getName()))
                     try { WxidProfileUi.onPostResume(a); }
@@ -538,7 +610,7 @@ public final class ZilinModule extends XposedModule {
                 catch(Throwable t) { Log.w(TAG,"CN4_ORIGINAL_CALLBACK_FAILED kind="+t.getClass().getSimpleName()); }
                 if (host && galleryOn) try { GalleryLimitHook.onActivityResumed(a); }
                 catch(Throwable t) { Log.w(TAG,"CN4_GALLERY_CALLBACK_FAILED kind="+t.getClass().getSimpleName()); }
-                if (home && cnReadOn) try { ReadAllAction.onLauncherResumed(a,cnReadScale,cnReadAlpha,cnReadRight,cnReadBottom); }
+                if (home && cnReadOn) try { ReadAllAction.onLauncherResumed(a,cnReadScale,cnReadAlpha,cnReadRight,cnReadBottom,ReadAllAppearanceSettings.read(remotePreferences)); }
                 catch(Throwable t) { Log.w(TAG,"CN5A_READ_CALLBACK_FAILED kind="+t.getClass().getSimpleName()); }
                 if (host && cnTypingOn) try {
                     TypingStatusHook.maybeStart(a,loader,target -> {
@@ -579,12 +651,12 @@ public final class ZilinModule extends XposedModule {
                                     return recallChain.proceed();
                                 }
                                 AntiRevokeHook.blocked();
-                                if(recallNoticeOn)try{AntiRevokeNativeNotice.onBlocked(event);}
+                                if(recallNoticeOn)try{AntiRevokeNativeNotice.onBlocked(event,noticeText);}
                                 catch(Throwable e){Log.w(TAG,"ANTI_REVOKE_NOTICE status=skip reason=callback_exception kind="+e.getClass().getSimpleName());}
                                 return null;
                             });
                         });
-                    } catch(Throwable t) { Log.w(TAG,"COMPAT_FEATURE id=ANTI_REVOKE state=callback_error kind="+t.getClass().getSimpleName()); }
+                    } catch(Throwable t) { diagnosticLog(Log.WARN,TAG,"COMPAT_FEATURE id=ANTI_REVOKE state=callback_error kind="+t.getClass().getSimpleName()); }
                 }
                 if (host && priorityOn) try { PriorityChatReminder.init(a,remotePreferences,priorityMapping); }
                 catch(Throwable t) { Log.w(PriorityChatUi.TAG,"ENGINE_INIT_FAILED kind="+t.getClass().getSimpleName()); }
@@ -593,8 +665,8 @@ public final class ZilinModule extends XposedModule {
                 return result;
             });
             cnVersionedInstalled=true;
-            Log.i(TAG,"CN_COMPAT_READY main_only=true export="+exportOn+" priority="+priorityOn+" chatList=allowlisted");
-        } catch(Throwable t) { Log.w(TAG,"CN3_UI_FAILED kind="+t.getClass().getSimpleName()); }
+            diagnosticLog(Log.INFO,TAG,"CN_COMPAT_READY main_only=true export="+exportOn+" priority="+priorityOn+" chatList=allowlisted");
+        } catch(Throwable t) { diagnosticLog(Log.WARN,TAG,"CN3_UI_FAILED kind="+t.getClass().getSimpleName()); }
     }
 
     private boolean cnMediaEnabled(WeChatCompatibility.Adapter adapter, WeChatCompatibility.Feature feature) {
@@ -617,6 +689,7 @@ public final class ZilinModule extends XposedModule {
                 if(mapping==null)return;
                 ChatListCustomization chat = new ChatListCustomization(remotePreferences, loader, mapping);
                 Log.i(ChatListCustomization.TAG, "CONFIG " + chat.config());
+                diagState("CHAT_LIST",chat.active()?"configured_enabled":"configured_disabled");
                 if (chat.active()) {
                     // Independent installation: the Recycler route must survive failure of the legacy route.
                     if (mapping.recyclerConverter != null) installRecyclerChatListHook(loader, mapping, chat);
@@ -640,8 +713,8 @@ public final class ZilinModule extends XposedModule {
                         catch (Throwable t) { Log.w(ChatListCustomization.TAG,"AFTER_FAILED",t); }
                         return result;
                     });
-                    Log.i(ChatListCustomization.TAG,"ADAPTER_HOOK_OK versionCode="+mapping.versionCode);
-                    } catch (Throwable error) { Log.w(ChatListCustomization.TAG,"LIST_BIND_HOOK_FAILED kind="+error.getClass().getSimpleName()); }
+                    diagnosticLog(Log.INFO,ChatListCustomization.TAG,"ADAPTER_HOOK_OK versionCode="+mapping.versionCode);
+                    } catch (Throwable error) { diagnosticLog(Log.WARN,ChatListCustomization.TAG,"LIST_BIND_HOOK_FAILED kind="+error.getClass().getSimpleName()); }
                     // Verified build ConversationFolderItemView.onMeasure reads iq5.s.p
                     // and turns it into an EXACTLY height spec. Override only during
                     // measurement, restoring the native holder even when proceed throws.
@@ -680,10 +753,10 @@ public final class ZilinModule extends XposedModule {
                             }
                         });
                         Log.i(ChatListCustomization.TAG,"OUTER_MEASURE_HOOK_OK");
-                    } catch(Throwable error){Log.w(ChatListCustomization.TAG,"OUTER_HOOK_FAILED",error);}
+                    } catch(Throwable error){diagnosticLog(Log.WARN,ChatListCustomization.TAG,"OUTER_HOOK_FAILED",error);}
 
                 }
-            } catch (Throwable t) { Log.w(ChatListCustomization.TAG,"HOOK_FAILED kind="+t.getClass().getSimpleName()); }
+            } catch (Throwable t) { diagnosticLog(Log.WARN,ChatListCustomization.TAG,"HOOK_FAILED kind="+t.getClass().getSimpleName()); }
 
     }
 
@@ -720,9 +793,9 @@ public final class ZilinModule extends XposedModule {
                 } catch (Throwable error) { chat.reportOuterError("RECYCLER_AFTER_FAILED "+error.getClass().getSimpleName()); }
                 return result;
             });
-            Log.i(ChatListCustomization.TAG,"RECYCLER_BIND_HOOK_OK versionCode="+mapping.versionCode);
+            diagnosticLog(Log.INFO,ChatListCustomization.TAG,"RECYCLER_BIND_HOOK_OK versionCode="+mapping.versionCode);
         } catch (Throwable error) {
-            Log.w(ChatListCustomization.TAG,"RECYCLER_BIND_HOOK_FAILED kind="+error.getClass().getSimpleName());
+            diagnosticLog(Log.WARN,ChatListCustomization.TAG,"RECYCLER_BIND_HOOK_FAILED kind="+error.getClass().getSimpleName());
         }
     }
 
@@ -733,10 +806,10 @@ public final class ZilinModule extends XposedModule {
         }
         if (remotePreferences == null) {
             try { remotePreferences = getRemotePreferences(HideSettings.REMOTE_GROUP); }
-            catch (Throwable t) { Log.w(TAG, "COMPAT_UI_GATE status=blocked reason=prefs_unavailable"); return; }
+            catch (Throwable t) { diagnosticLog(Log.WARN,TAG, "COMPAT_UI_GATE status=blocked reason=prefs_unavailable"); return; }
         }
         if (remotePreferences == null) {
-            Log.w(TAG, "COMPAT_UI_GATE status=blocked reason=prefs_unavailable"); return;
+            diagnosticLog(Log.WARN,TAG, "COMPAT_UI_GATE status=blocked reason=prefs_unavailable"); return;
         }
         if (WeChatCompatibility.allowsVersionedUi(adapter, WeChatCompatibility.Feature.CHAT_LIST)) {
             installChatListHooks(loader, adapter);
@@ -753,35 +826,35 @@ public final class ZilinModule extends XposedModule {
                 for (int i=0; i<config.length; i++) config[i] = HideSettings.enabled(remotePreferences, i);
                 enabledFeatures = config;
                 for (boolean value : config) hide |= value;
-                Log.i(TAG, "COMPAT_FEATURE id=HIDE_ME state=" + (hide ? "preflight_ready" : "disabled"));
-            } else Log.w(TAG, "COMPAT_FEATURE id=HIDE_ME state=target_unavailable");
-        } catch (Throwable t) { hide=false; Log.w(TAG, "COMPAT_FEATURE id=HIDE_ME state=config_error kind=" + t.getClass().getSimpleName()); }
+                diagnosticLog(Log.INFO,TAG, "COMPAT_FEATURE id=HIDE_ME state=" + (hide ? "preflight_ready" : "disabled"));
+            } else diagnosticLog(Log.WARN,TAG, "COMPAT_FEATURE id=HIDE_ME state=target_unavailable");
+        } catch (Throwable t) { hide=false; diagnosticLog(Log.WARN,TAG, "COMPAT_FEATURE id=HIDE_ME state=config_error kind=" + t.getClass().getSimpleName()); }
         try {
             if (WeChatCompatibility.allowsVersionedUi(adapter, WeChatCompatibility.Feature.FLOATING_NAV)
                     && launcher && candidateClass(loader, "com.tencent.mm.ui.LauncherUIBottomTabView", View.class)) {
                 nav = FloatingNavSettings.enabled(remotePreferences);
                 scale = FloatingNavSettings.scalePercent(remotePreferences);
                 alpha = FloatingNavSettings.alphaPercent(remotePreferences);
-                Log.i(TAG, "COMPAT_FEATURE id=FLOATING_NAV state=" + (nav ? "preflight_ready" : "disabled"));
-            } else Log.w(TAG, "COMPAT_FEATURE id=FLOATING_NAV state=target_unavailable");
-        } catch (Throwable t) { nav=false; Log.w(TAG, "COMPAT_FEATURE id=FLOATING_NAV state=config_error kind=" + t.getClass().getSimpleName()); }
+                diagnosticLog(Log.INFO,TAG, "COMPAT_FEATURE id=FLOATING_NAV state=" + (nav ? "preflight_ready" : "disabled"));
+            } else diagnosticLog(Log.WARN,TAG, "COMPAT_FEATURE id=FLOATING_NAV state=target_unavailable");
+        } catch (Throwable t) { nav=false; diagnosticLog(Log.WARN,TAG, "COMPAT_FEATURE id=FLOATING_NAV state=config_error kind=" + t.getClass().getSimpleName()); }
         boolean wxid = false;
         boolean original = false;
         try {
             if (WeChatCompatibility.allowsVersionedUi(adapter, WeChatCompatibility.Feature.WXID_PROFILE)
                     && candidateClass(loader, "com.tencent.mm.plugin.profile.ui.ContactInfoUI", Activity.class)) {
                 wxid = WxidSettings.enabled(remotePreferences);
-                Log.i(TAG, "COMPAT_FEATURE id=WXID_PROFILE state=" + (wxid ? "preflight_ready" : "disabled"));
-            } else Log.w(TAG, "COMPAT_FEATURE id=WXID_PROFILE state=target_unavailable");
-        } catch (Throwable t) { wxid=false; Log.w(TAG, "COMPAT_FEATURE id=WXID_PROFILE state=config_error kind=" + t.getClass().getSimpleName()); }
+                diagnosticLog(Log.INFO,TAG, "COMPAT_FEATURE id=WXID_PROFILE state=" + (wxid ? "preflight_ready" : "disabled"));
+            } else diagnosticLog(Log.WARN,TAG, "COMPAT_FEATURE id=WXID_PROFILE state=target_unavailable");
+        } catch (Throwable t) { wxid=false; diagnosticLog(Log.WARN,TAG, "COMPAT_FEATURE id=WXID_PROFILE state=config_error kind=" + t.getClass().getSimpleName()); }
         try {
             if (WeChatCompatibility.allowsVersionedUi(adapter, WeChatCompatibility.Feature.ORIGINAL_IMAGE)
                     && candidateClass(loader, "com.tencent.mm.plugin.gallery.ui.AlbumPreviewUI", Activity.class)
                     && candidateClass(loader, "com.tencent.mm.plugin.gallery.ui.ImagePreviewUI", Activity.class)) {
                 original = OriginalImageSettings.enabled(remotePreferences);
-                Log.i(TAG, "COMPAT_FEATURE id=ORIGINAL_IMAGE state=" + (original ? "preflight_ready" : "disabled"));
-            } else Log.w(TAG, "COMPAT_FEATURE id=ORIGINAL_IMAGE state=target_unavailable");
-        } catch (Throwable t) { original=false; Log.w(TAG, "COMPAT_FEATURE id=ORIGINAL_IMAGE state=config_error kind=" + t.getClass().getSimpleName()); }
+                diagnosticLog(Log.INFO,TAG, "COMPAT_FEATURE id=ORIGINAL_IMAGE state=" + (original ? "preflight_ready" : "disabled"));
+            } else diagnosticLog(Log.WARN,TAG, "COMPAT_FEATURE id=ORIGINAL_IMAGE state=target_unavailable");
+        } catch (Throwable t) { original=false; diagnosticLog(Log.WARN,TAG, "COMPAT_FEATURE id=ORIGINAL_IMAGE state=config_error kind=" + t.getClass().getSimpleName()); }
         boolean gallery = false;
         try {
             if (WeChatCompatibility.allowsVersionedUi(adapter, WeChatCompatibility.Feature.GALLERY_LIMIT)
@@ -789,19 +862,19 @@ public final class ZilinModule extends XposedModule {
                     && candidateClass(loader, "com.tencent.mm.plugin.gallery.ui.AlbumPreviewUI", Activity.class)
                     && candidateClass(loader, "com.tencent.mm.plugin.gallery.ui.ImagePreviewUI", Activity.class)) {
                 gallery = GalleryLimitSettings.enabled(remotePreferences);
-                Log.i(TAG, "COMPAT_FEATURE id=GALLERY_LIMIT state=" + (gallery ? "preflight_ready" : "disabled"));
-            } else Log.w(TAG, "COMPAT_FEATURE id=GALLERY_LIMIT state=target_unavailable");
-        } catch (Throwable t) { Log.w(TAG, "COMPAT_FEATURE id=GALLERY_LIMIT state=config_error kind=" + t.getClass().getSimpleName()); }
+                diagnosticLog(Log.INFO,TAG, "COMPAT_FEATURE id=GALLERY_LIMIT state=" + (gallery ? "preflight_ready" : "disabled"));
+            } else diagnosticLog(Log.WARN,TAG, "COMPAT_FEATURE id=GALLERY_LIMIT state=target_unavailable");
+        } catch (Throwable t) { diagnosticLog(Log.WARN,TAG, "COMPAT_FEATURE id=GALLERY_LIMIT state=config_error kind=" + t.getClass().getSimpleName()); }
         try {
             if (WeChatCompatibility.allowsVersionedUi(adapter, WeChatCompatibility.Feature.VOICE_SPEED)
                     && PlaybackSpeedSettings.voiceEnabled(remotePreferences)) installDefaultVoiceSpeed(loader, adapter);
-            else Log.i(TAG, "COMPAT_FEATURE id=VOICE_SPEED state=disabled");
-        } catch (Throwable t) { Log.w(TAG, "COMPAT_FEATURE id=VOICE_SPEED state=install_error kind=" + t.getClass().getSimpleName()); }
+            else diagnosticLog(Log.INFO,TAG, "COMPAT_FEATURE id=VOICE_SPEED state=disabled");
+        } catch (Throwable t) { diagnosticLog(Log.WARN,TAG, "COMPAT_FEATURE id=VOICE_SPEED state=install_error kind=" + t.getClass().getSimpleName()); }
         try {
             if (WeChatCompatibility.allowsVersionedUi(adapter, WeChatCompatibility.Feature.VIDEO_SPEED)
                     && PlaybackSpeedSettings.videoEnabled(remotePreferences)) installDefaultVideoSpeed(loader, adapter);
-            else Log.i(TAG, "COMPAT_FEATURE id=VIDEO_SPEED state=disabled");
-        } catch (Throwable t) { Log.w(TAG, "COMPAT_FEATURE id=VIDEO_SPEED state=install_error kind=" + t.getClass().getSimpleName()); }
+            else diagnosticLog(Log.INFO,TAG, "COMPAT_FEATURE id=VIDEO_SPEED state=disabled");
+        } catch (Throwable t) { diagnosticLog(Log.WARN,TAG, "COMPAT_FEATURE id=VIDEO_SPEED state=install_error kind=" + t.getClass().getSimpleName()); }
         boolean read = false;
         int readScale = ReadAllSettings.DEFAULT_SCALE_PERCENT, readAlpha = ReadAllSettings.DEFAULT_ALPHA_PERCENT;
         int readRight = ReadAllSettings.DEFAULT_RIGHT_DP, readBottom = ReadAllSettings.DEFAULT_BOTTOM_DP;
@@ -814,15 +887,15 @@ public final class ZilinModule extends XposedModule {
                 readBottom=ReadAllSettings.bottomDp(remotePreferences);
                 read=installVersionedReadAll(loader, adapter);
             }
-            Log.i(TAG,"COMPAT_FEATURE id=READ_ALL state="+(read?"preflight_ready":"disabled_or_unavailable"));
-        } catch (Throwable t) { read=false; Log.w(TAG,"COMPAT_FEATURE id=READ_ALL state=install_error kind="+t.getClass().getSimpleName()); }
+            diagnosticLog(Log.INFO,TAG,"COMPAT_FEATURE id=READ_ALL state="+(read?"preflight_ready":"disabled_or_unavailable"));
+        } catch (Throwable t) { read=false; diagnosticLog(Log.WARN,TAG,"COMPAT_FEATURE id=READ_ALL state=install_error kind="+t.getClass().getSimpleName()); }
         final TypingCompatibility typingMapping=TypingCompatibility.forAdapter(adapter);
         boolean typing = false;
         try {
             typing=typingMapping!=null && WeChatCompatibility.allowsVersionedBusiness(adapter, WeChatCompatibility.BusinessFeature.BLOCK_TYPING)
                     && TypingStatusSettings.enabled(remotePreferences);
-            Log.i(TAG,"COMPAT_FEATURE id=BLOCK_TYPING state="+(typing?"preflight_ready":"disabled"));
-        } catch (Throwable t) { typing=false; Log.w(TAG,"COMPAT_FEATURE id=BLOCK_TYPING state=config_error kind="+t.getClass().getSimpleName()); }
+            diagnosticLog(Log.INFO,TAG,"COMPAT_FEATURE id=BLOCK_TYPING state="+(typing?"preflight_ready":"disabled"));
+        } catch (Throwable t) { typing=false; diagnosticLog(Log.WARN,TAG,"COMPAT_FEATURE id=BLOCK_TYPING state=config_error kind="+t.getClass().getSimpleName()); }
         boolean voiceForward=false;
         if (VoiceCompatibility.select(adapter)) try {
             VoiceCompatibility voice=VoiceCompatibility.current();
@@ -833,14 +906,14 @@ public final class ZilinModule extends XposedModule {
             if ((wantForward||wantSpoof) && validateVoiceDuration(loader,voice)) {
                 durationReady=installVoiceDurationSpoofHooks(loader,seconds);
             }
-            Log.i(TAG,"COMPAT_FEATURE id=VOICE_DURATION state="+(durationReady?(wantSpoof?"preflight_ready":"relay_only"):"disabled_or_unavailable"));
+            diagnosticLog(Log.INFO,TAG,"COMPAT_FEATURE id=VOICE_DURATION state="+(durationReady?(wantSpoof?"preflight_ready":"relay_only"):"disabled_or_unavailable"));
             if (wantForward && durationReady && validateVoiceForward(loader,voice)) {
                 VoiceRelayNativeForward.init(loader);
                 VoiceRelayNativeForward.configureDurationSpoof(wantSpoof);
                 installVoiceNativeForwardHooks(loader);
                 voiceForward=installVoiceForwardHooks(loader);
             }
-            Log.i(TAG,"COMPAT_FEATURE id=VOICE_FORWARD state="+(voiceForward?"preflight_ready":"disabled_or_unavailable"));
+            diagnosticLog(Log.INFO,TAG,"COMPAT_FEATURE id=VOICE_FORWARD state="+(voiceForward?"preflight_ready":"disabled_or_unavailable"));
         } catch(Throwable t) { Log.w(TAG,"COMPAT_VOICE_GATE status=failed kind="+t.getClass().getSimpleName()); }
         final AntiRevokeCompatibility recallMapping=AntiRevokeCompatibility.forAdapter(adapter);
         boolean recall=false, recallNotice=false;
@@ -850,7 +923,8 @@ public final class ZilinModule extends XposedModule {
             recallNotice=recall && AntiRevokeNoticeSettings.enabled(remotePreferences);
         } catch(Throwable t) { recall=false;recallNotice=false;Log.w(TAG,"ANTI_REVOKE_CONFIG_READ_FAILED kind="+t.getClass().getSimpleName()); }
         final boolean recallOn=recall, recallNoticeOn=recallNotice;
-        Log.i(TAG,"COMPAT_FEATURE id=ANTI_REVOKE state="+(recallOn?"preflight_ready":"disabled")+" notice="+recallNoticeOn);
+        final String noticeText=AntiRevokeNoticeSettings.text(remotePreferences);
+        diagnosticLog(Log.INFO,TAG,"COMPAT_FEATURE id=ANTI_REVOKE state="+(recallOn?"preflight_ready":"disabled")+" notice="+recallNoticeOn);
         final ChatExportCompatibility exportMapping=ChatExportCompatibility.forAdapter(adapter);
         boolean export=false;
         try {
@@ -871,7 +945,7 @@ public final class ZilinModule extends XposedModule {
             }
         } catch(Throwable t) { Log.w(ChatExportHook.TAG,"COMPAT_PREFLIGHT status=failed kind="+t.getClass().getSimpleName()); }
         final boolean exportOn=export;
-        Log.i(TAG,"COMPAT_FEATURE id=CHAT_EXPORT state="+(exportOn?"preflight_ready":"disabled_or_unavailable"));
+        diagnosticLog(Log.INFO,TAG,"COMPAT_FEATURE id=CHAT_EXPORT state="+(exportOn?"preflight_ready":"disabled_or_unavailable"));
         // Install for a verified build even when the master toggle is off: settings are live.
         final PriorityChatCompatibility priorityMapping=PriorityChatCompatibility.forAdapter(adapter);
         boolean priority=false;
@@ -898,7 +972,7 @@ public final class ZilinModule extends XposedModule {
             }
         } catch(Throwable t) { Log.w(PriorityChatUi.TAG,"COMPAT_PREFLIGHT status=failed kind="+t.getClass().getSimpleName()); }
         final boolean priorityOn=priority;
-        Log.i(TAG,"COMPAT_FEATURE id=PRIORITY_CHAT state="+(priorityOn?"preflight_ready":"unavailable"));
+        diagnosticLog(Log.INFO,TAG,"COMPAT_FEATURE id=PRIORITY_CHAT state="+(priorityOn?"preflight_ready":"unavailable"));
         if(read||recallOn||exportOn||priorityOn) installSharedDatabaseCapture(loader,read,recallOn,exportOn,priorityOn);
         if(recallNoticeOn && recallMapping!=null && recallMapping.storeGetterOwner()!=null) try {
             Class<?> owner=Class.forName(recallMapping.storeGetterOwner(),false,loader);
@@ -922,7 +996,7 @@ public final class ZilinModule extends XposedModule {
         if (originalOn || galleryOn) try { installGalleryStartHooks(originalOn, galleryOn); }
         catch (Throwable t) { Log.w(TAG, "COMPAT_GALLERY_START state=error kind=" + t.getClass().getSimpleName()); }
         if (galleryOn) try { installGalleryCreationHooks(); }
-        catch (Throwable t) { Log.w(TAG, "COMPAT_FEATURE id=GALLERY_LIMIT state=create_hook_error kind=" + t.getClass().getSimpleName()); }
+        catch (Throwable t) { diagnosticLog(Log.WARN,TAG, "COMPAT_FEATURE id=GALLERY_LIMIT state=create_hook_error kind=" + t.getClass().getSimpleName()); }
         final int navScale=scale, navAlpha=alpha;
         if (!hideOn && !navOn && !wxidOn && !originalOn && !galleryOn && !readOn && !typingOn && !voiceForwardOn && !recallOn && !exportOn && !priorityOn) return;
         try {
@@ -932,17 +1006,17 @@ public final class ZilinModule extends XposedModule {
                 boolean isLauncher=activity != null && WECHAT.equals(activity.getPackageName())
                         && "com.tencent.mm.ui.LauncherUI".equals(activity.getClass().getName());
                 if (isLauncher && hideOn) try { observe(activity); }
-                catch (Throwable t) { Log.w(TAG, "COMPAT_FEATURE id=HIDE_ME state=early_error kind=" + t.getClass().getSimpleName()); }
+                catch (Throwable t) { diagnosticLog(Log.WARN,TAG, "COMPAT_FEATURE id=HIDE_ME state=early_error kind=" + t.getClass().getSimpleName()); }
                 Object result=chain.proceed();
                 if (isLauncher && hideOn) try { observe(activity); }
-                catch (Throwable t) { Log.w(TAG, "COMPAT_FEATURE id=HIDE_ME state=callback_error kind=" + t.getClass().getSimpleName()); }
-                if (isLauncher && navOn) try { FloatingNavHook.onLauncherResumed(activity, navScale, navAlpha); }
-                catch (Throwable t) { Log.w(TAG, "COMPAT_FEATURE id=FLOATING_NAV state=callback_error kind=" + t.getClass().getSimpleName()); }
-                if (isLauncher && readOn) try { ReadAllAction.onLauncherResumed(activity,readScaleFinal,readAlphaFinal,readRightFinal,readBottomFinal); }
-                catch (Throwable t) { Log.w(TAG,"COMPAT_FEATURE id=READ_ALL state=callback_error kind="+t.getClass().getSimpleName()); }
+                catch (Throwable t) { diagnosticLog(Log.WARN,TAG, "COMPAT_FEATURE id=HIDE_ME state=callback_error kind=" + t.getClass().getSimpleName()); }
+                if (isLauncher && navOn) try { FloatingNavHook.onLauncherResumed(activity, navScale, navAlpha, NavAppearanceSettings.read(remotePreferences)); }
+                catch (Throwable t) { diagnosticLog(Log.WARN,TAG, "COMPAT_FEATURE id=FLOATING_NAV state=callback_error kind=" + t.getClass().getSimpleName()); }
+                if (isLauncher && readOn) try { ReadAllAction.onLauncherResumed(activity,readScaleFinal,readAlphaFinal,readRightFinal,readBottomFinal,ReadAllAppearanceSettings.read(remotePreferences)); }
+                catch (Throwable t) { diagnosticLog(Log.WARN,TAG,"COMPAT_FEATURE id=READ_ALL state=callback_error kind="+t.getClass().getSimpleName()); }
                 if (activity != null && WECHAT.equals(activity.getPackageName())) {
                     if (voiceForwardOn) try { VoiceRelayNativeForward.onResumed(activity); }
-                    catch(Throwable t) { Log.w(TAG,"COMPAT_FEATURE id=VOICE_FORWARD state=callback_error kind="+t.getClass().getSimpleName()); }
+                    catch(Throwable t) { diagnosticLog(Log.WARN,TAG,"COMPAT_FEATURE id=VOICE_FORWARD state=callback_error kind="+t.getClass().getSimpleName()); }
                     if (typingOn) try {
                         TypingStatusHook.maybeStart(activity,loader,target -> {
                             // Exact fingerprint plus scanner anchors plus exact static-analysis target.
@@ -953,7 +1027,7 @@ public final class ZilinModule extends XposedModule {
                                 return null;
                             });
                         });
-                    } catch (Throwable t) { Log.w(TAG,"COMPAT_FEATURE id=BLOCK_TYPING state=callback_error kind="+t.getClass().getSimpleName()); }
+                    } catch (Throwable t) { diagnosticLog(Log.WARN,TAG,"COMPAT_FEATURE id=BLOCK_TYPING state=callback_error kind="+t.getClass().getSimpleName()); }
                     if (recallNoticeOn) try {
                         AntiRevokeNativeNotice.maybeStart(activity,loader,recallMapping,target -> {
                             hook(target).intercept(storeChain -> {
@@ -981,27 +1055,27 @@ public final class ZilinModule extends XposedModule {
                                     return recallChain.proceed();
                                 }
                                 AntiRevokeHook.blocked();
-                                if(recallNoticeOn)try{AntiRevokeNativeNotice.onBlocked(event);}
+                                if(recallNoticeOn)try{AntiRevokeNativeNotice.onBlocked(event,noticeText);}
                                 catch(Throwable e){Log.w(TAG,"ANTI_REVOKE_NOTICE status=skip reason=callback_exception kind="+e.getClass().getSimpleName());}
                                 return null;
                             });
                         });
-                    } catch(Throwable t) { Log.w(TAG,"COMPAT_FEATURE id=ANTI_REVOKE state=callback_error kind="+t.getClass().getSimpleName()); }
+                    } catch(Throwable t) { diagnosticLog(Log.WARN,TAG,"COMPAT_FEATURE id=ANTI_REVOKE state=callback_error kind="+t.getClass().getSimpleName()); }
                     if (priorityOn) try { PriorityChatReminder.init(activity,remotePreferences,priorityMapping); }
                     catch(Throwable t) { Log.w(PriorityChatUi.TAG,"ENGINE_INIT_FAILED kind="+t.getClass().getSimpleName()); }
                     if (exportOn || priorityOn) try { ChatExportHook.onResumed(activity,exportOn,priorityOn,exportMapping); }
                     catch(Throwable t) { Log.w(ChatExportHook.TAG,"COMPAT_FEATURE state=callback_error kind="+t.getClass().getSimpleName()); }
                     if (wxidOn) try { WxidProfileUi.onPostResume(activity); }
-                    catch (Throwable t) { Log.w(TAG, "COMPAT_FEATURE id=WXID_PROFILE state=callback_error kind=" + t.getClass().getSimpleName()); }
+                    catch (Throwable t) { diagnosticLog(Log.WARN,TAG, "COMPAT_FEATURE id=WXID_PROFILE state=callback_error kind=" + t.getClass().getSimpleName()); }
                     if (originalOn) try { originalImageHook.onActivityResumed(activity); }
-                    catch (Throwable t) { Log.w(TAG, "COMPAT_FEATURE id=ORIGINAL_IMAGE state=callback_error kind=" + t.getClass().getSimpleName()); }
+                    catch (Throwable t) { diagnosticLog(Log.WARN,TAG, "COMPAT_FEATURE id=ORIGINAL_IMAGE state=callback_error kind=" + t.getClass().getSimpleName()); }
                     if (galleryOn) try { GalleryLimitHook.onActivityResumed(activity); }
-                    catch (Throwable t) { Log.w(TAG, "COMPAT_FEATURE id=GALLERY_LIMIT state=callback_error kind=" + t.getClass().getSimpleName()); }
+                    catch (Throwable t) { diagnosticLog(Log.WARN,TAG, "COMPAT_FEATURE id=GALLERY_LIMIT state=callback_error kind=" + t.getClass().getSimpleName()); }
                 }
                 return result;
             });
-            Log.i(TAG, "COMPAT_UI_HOOK status=installed hide="+hideOn+" nav="+navOn+" wxid="+wxidOn+" original="+originalOn+" gallery="+galleryOn);
-        } catch (Throwable t) { Log.w(TAG, "COMPAT_UI_HOOK status=failed kind=" + t.getClass().getSimpleName()); }
+            diagnosticLog(Log.INFO,TAG, "COMPAT_UI_HOOK status=installed hide="+hideOn+" nav="+navOn+" wxid="+wxidOn+" original="+originalOn+" gallery="+galleryOn);
+        } catch (Throwable t) { diagnosticLog(Log.WARN,TAG, "COMPAT_UI_HOOK status=failed kind=" + t.getClass().getSimpleName()); }
     }
 
     private static boolean candidateClass(ClassLoader loader, String name, Class<?> expectedBase) {
@@ -1042,7 +1116,7 @@ public final class ZilinModule extends XposedModule {
                     || playing5.getReturnType() != boolean.class || id5.getReturnType() != long.class
                     || p5.getType() != float.class || i5.getType() != player5 || m5.getType() != long.class
                     || g5.getType() != msg5 || send5.getType() != int.class)) {
-                Log.w(TAG, "VOICE_DEFAULT_SPEED INSTALL signature_mismatch"); return;
+                diagnosticLog(Log.WARN,TAG, "VOICE_DEFAULT_SPEED INSTALL signature_mismatch"); return;
             }
             hook(start5).intercept(chain -> {
                 Object self5 = chain.getThisObject();
@@ -1066,8 +1140,8 @@ public final class ZilinModule extends XposedModule {
                 } catch (Throwable t5) { Log.i(TAG, "VOICE_DEFAULT_SPEED ERROR " + t5.getClass().getSimpleName()); }
                 return result5;
             });
-            Log.i(TAG, "VOICE_DEFAULT_SPEED INSTALL OK");
-        } catch (Throwable t5) { Log.i(TAG, "VOICE_DEFAULT_SPEED INSTALL " + t5.getClass().getSimpleName() + " " + t5.getMessage()); }
+            diagnosticLog(Log.INFO,TAG, "VOICE_DEFAULT_SPEED INSTALL OK");
+        } catch (Throwable t5) { diagnosticLog(Log.INFO,TAG, "VOICE_DEFAULT_SPEED INSTALL " + t5.getClass().getSimpleName() + " " + t5.getMessage()); }
     }
 
     /** Chat-gallery speed: wait for the actual current player, not just the UI callback. */
@@ -1102,7 +1176,7 @@ public final class ZilinModule extends XposedModule {
                     || !callbackField.getType().isAssignableFrom(callback) || uiRate.getType() != float.class
                     || callbackGallery.getType() != gallery || !callbackBar.getType().isAssignableFrom(seek)
                     || galleryAdapter.getType() != adapter)) {
-                Log.w(TAG, "VIDEO_DEFAULT_SPEED INSTALL signature_mismatch"); return;
+                diagnosticLog(Log.WARN,TAG, "VIDEO_DEFAULT_SPEED INSTALL signature_mismatch"); return;
             }
             if (hostAdapter == WeChatCompatibility.Adapter.CN_8080) {
                 Class<?> galleryUi = Class.forName("com.tencent.mm.ui.chatting.gallery.ImageGalleryUI", false, loader);
@@ -1110,7 +1184,7 @@ public final class ZilinModule extends XposedModule {
                 Method initMethod = galleryUi.getDeclaredMethod(mapping.videoInit,int.class,message,boolean.class);
                 if (initMethod.getReturnType() != void.class || !player.isInterface()
                         || player.getMethod("setVideoSpeedRatio",float.class).getReturnType()!=void.class) {
-                    Log.w(TAG,"VIDEO_DEFAULT_SPEED INSTALL cn_signature_mismatch"); return;
+                    diagnosticLog(Log.WARN,TAG,"VIDEO_DEFAULT_SPEED INSTALL cn_signature_mismatch"); return;
                 }
             }
             android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -1238,8 +1312,8 @@ public final class ZilinModule extends XposedModule {
                 }
                 return result;
             });
-            Log.i(TAG, "VIDEO_DEFAULT_SPEED INSTALL OK");
-        } catch (Throwable t) { Log.i(TAG, "VIDEO_DEFAULT_SPEED INSTALL " + t.getClass().getSimpleName() + " " + t.getMessage()); }
+            diagnosticLog(Log.INFO,TAG, "VIDEO_DEFAULT_SPEED INSTALL OK");
+        } catch (Throwable t) { diagnosticLog(Log.INFO,TAG, "VIDEO_DEFAULT_SPEED INSTALL " + t.getClass().getSimpleName() + " " + t.getMessage()); }
     }
 
     /** Capture WeChat's already-open database handle; do not open WCDB ourselves. */

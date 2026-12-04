@@ -1,0 +1,7 @@
+# v3.1.0-phase5c — native navigation label clipping
+
+Phase 5b screenshots confirm the rectangular background obstruction is gone. The Play 3202 trace shows a 120px bar, a 74px horizontal row, 122px native tabs, 99px vertical content at y=11 and 37px labels at y=62. Thus labels occupy y=73..110 in the row, almost wholly outside its 74px extent. The labels are VISIBLE, not deleted. Clipping is the leading explanation; label visibility/color/length are now verified explicitly.
+
+Custom presets only: after the existing bounded background guard, identify a unique native horizontal row with four clickable RelativeLayouts, each containing a vertical column with a native TabIconView and a TextView. Repair measured row/tab height to fit the floating bar, preserving other layout parameters, native controls and click handlers. If a stale vertical root inset prevents fitting but removing it would fit, remove only vertical root padding. Refuse ambiguous or undersized layouts, and limit repair passes to three. Keep legacy unchanged. No synthetic labels or chat content logging. NAV_CONTENT_LAYOUT, NAV_LABEL_VERIFY, NAV_CONTENT_VERIFY expose layout and visible bounds for testing.
+
+Test 3202 first: scale 77%, alpha 100%, all three custom presets. Verify four native labels, vertically balanced icons/labels, unread dots, tabs, scrolling and light/dark. Try smaller/larger scales and restore default. Other builds require regression. No Android SDK build or on-device test in this environment.

@@ -167,11 +167,11 @@ public final class MainActivity extends Activity {
         compatCard.setTextColor(!compatFinished ? INK : compatKnown ? ACCENT : (night ? 0xffffb86a : 0xffa85a00));
     }
     private void compatibilityDialog() {
-        new AlertDialog.Builder(this).setTitle("兼容性详情").setMessage(compatDetails).setPositiveButton("关闭",null).show();
+        CompatibilityReportDialog.show(this);
     }
     private void home() {
         base.addView(makeText("ZilinVchat",28,INK,Typeface.BOLD));
-        TextView motto=makeText("Make WeChat Yours. · v3.0.0",13,SUBTLE,Typeface.NORMAL);
+        TextView motto=makeText("Make WeChat Yours. · v3.1.0",13,SUBTLE,Typeface.NORMAL);
         motto.setPadding(0,dp(2),0,dp(14)); base.addView(motto);
         LinearLayout status = group(base);
         compatCard = makeText(compatTitle,15,INK,Typeface.NORMAL);
@@ -226,8 +226,11 @@ public final class MainActivity extends Activity {
         Switch navOn=toggle(nav,"悬浮底部导航",null,FloatingNavSettings.KEY,FloatingNavSettings.enabled(prefs));
         LinearLayout tune=tuning(nav);
         addReadAllSlider(tune,"大小","悬浮导航大小",FloatingNavSettings.KEY_SCALE_PERCENT,FloatingNavSettings.MIN_SCALE_PERCENT,FloatingNavSettings.MAX_SCALE_PERCENT,FloatingNavSettings.scalePercent(prefs),"%");
-        addReadAllSlider(tune,"透明度","悬浮导航透明度",FloatingNavSettings.KEY_ALPHA_PERCENT,FloatingNavSettings.MIN_ALPHA_PERCENT,FloatingNavSettings.MAX_ALPHA_PERCENT,FloatingNavSettings.alphaPercent(prefs),"%");
-        note(tune,"透明度 0% 完全不可见，过大尺寸可能超出屏幕。");dependent(navOn,tune,FloatingNavSettings.KEY);
+        addReadAllSlider(tune,"整体不透明度","悬浮导航整体不透明度",FloatingNavSettings.KEY_ALPHA_PERCENT,FloatingNavSettings.MIN_ALPHA_PERCENT,FloatingNavSettings.MAX_ALPHA_PERCENT,FloatingNavSettings.alphaPercent(prefs),"%");
+        action(tune,"导航栏外观",NavAppearance.LABELS[NavAppearanceSettings.read(prefs).preset],()->NavAppearanceEditor.show(this,prefs,night,()->showPage(0)));
+        note(tune,"整体不透明度 0% 完全不可见，过大尺寸可能超出屏幕。");
+        reset(tune,"恢复导航栏默认外观与大小",()->{SharedPreferences.Editor ed=prefs.edit();NavAppearanceSettings.write(ed,NavAppearance.defaults(0));ed.putInt(FloatingNavSettings.KEY_ALPHA_PERCENT,FloatingNavSettings.DEFAULT_ALPHA_PERCENT).putInt(FloatingNavSettings.KEY_SCALE_PERCENT,FloatingNavSettings.DEFAULT_SCALE_PERCENT).apply();resetFeedback();showPage(0);});
+        dependent(navOn,tune,FloatingNavSettings.KEY);
         LinearLayout list=section("聊天列表");
         for(int i:new int[]{0,1,3,2})toggle(list,ChatListCustomization.TITLES[i],ChatListCustomization.DESCRIPTIONS[i],ChatListCustomization.KEYS[i],ChatListCustomization.enabled(prefs,i));
         LinearLayout listTune=tuning(list);
@@ -250,11 +253,12 @@ public final class MainActivity extends Activity {
         Switch read=toggle(tools,"一键全部已读","微信首页悬浮按钮。",ReadAllSettings.KEY,ReadAllSettings.enabled(prefs));
         LinearLayout readTune=tuning(tools);
         addReadAllSlider(readTune,"大小","全部已读按钮大小",ReadAllSettings.KEY_SCALE_PERCENT,ReadAllSettings.MIN_SCALE_PERCENT,ReadAllSettings.MAX_SCALE_PERCENT,ReadAllSettings.scalePercent(prefs),"%");
-        addReadAllSlider(readTune,"透明度","全部已读按钮透明度",ReadAllSettings.KEY_ALPHA_PERCENT,ReadAllSettings.MIN_ALPHA_PERCENT,ReadAllSettings.MAX_ALPHA_PERCENT,ReadAllSettings.alphaPercent(prefs),"%");
+        addReadAllSlider(readTune,"整体不透明度","全部已读按钮整体不透明度",ReadAllSettings.KEY_ALPHA_PERCENT,ReadAllSettings.MIN_ALPHA_PERCENT,ReadAllSettings.MAX_ALPHA_PERCENT,ReadAllSettings.alphaPercent(prefs),"%");
         addReadAllSlider(readTune,"水平位置 · 距右侧","全部已读按钮距右侧",ReadAllSettings.KEY_RIGHT_DP,ReadAllSettings.MIN_RIGHT_DP,ReadAllSettings.MAX_RIGHT_DP,ReadAllSettings.rightDp(prefs)," dp");
         addReadAllSlider(readTune,"垂直位置 · 距底部","全部已读按钮距底部",ReadAllSettings.KEY_BOTTOM_DP,ReadAllSettings.MIN_BOTTOM_DP,ReadAllSettings.MAX_BOTTOM_DP,ReadAllSettings.bottomDp(prefs)," dp");
-        note(readTune,"透明度 0% 仍保留点击区域。");
-        reset(readTune,"恢复按钮默认外观与位置",()->{prefs.edit().putInt(ReadAllSettings.KEY_ALPHA_PERCENT,ReadAllSettings.DEFAULT_ALPHA_PERCENT).putInt(ReadAllSettings.KEY_SCALE_PERCENT,ReadAllSettings.DEFAULT_SCALE_PERCENT).putInt(ReadAllSettings.KEY_RIGHT_DP,ReadAllSettings.DEFAULT_RIGHT_DP).putInt(ReadAllSettings.KEY_BOTTOM_DP,ReadAllSettings.DEFAULT_BOTTOM_DP).apply();resetFeedback();showPage(1);});
+        action(readTune,"按钮外观",ReadAllAppearance.LABELS[ReadAllAppearanceSettings.read(prefs).preset],()->ReadAllAppearanceEditor.show(this,prefs,night,()->showPage(1)));
+        note(readTune,"整体不透明度 0% 仍保留点击区域。");
+        reset(readTune,"恢复按钮默认外观与位置",()->{SharedPreferences.Editor appearanceReset=prefs.edit();ReadAllAppearanceSettings.write(appearanceReset,ReadAllAppearance.defaults(0));appearanceReset.putInt(ReadAllSettings.KEY_ALPHA_PERCENT,ReadAllSettings.DEFAULT_ALPHA_PERCENT).putInt(ReadAllSettings.KEY_SCALE_PERCENT,ReadAllSettings.DEFAULT_SCALE_PERCENT).putInt(ReadAllSettings.KEY_RIGHT_DP,ReadAllSettings.DEFAULT_RIGHT_DP).putInt(ReadAllSettings.KEY_BOTTOM_DP,ReadAllSettings.DEFAULT_BOTTOM_DP).apply();resetFeedback();showPage(1);});
         dependent(read,readTune,ReadAllSettings.KEY);
         toggle(tools,"查看 / 复制好友 WXID","好友资料页显示入口。",WxidSettings.KEY,WxidSettings.enabled(prefs));
     }
@@ -263,13 +267,53 @@ public final class MainActivity extends Activity {
         toggle(section("输入状态"),"屏蔽我的正在输入状态","不影响正常输入、发送消息及查看对方状态。",TypingStatusSettings.KEY,TypingStatusSettings.enabled(prefs));
         LinearLayout c=section("消息撤回");Switch revoke=toggle(c,"防止消息撤回","保留新收到的原消息，不影响自己撤回。",AntiRevokeSettings.KEY,AntiRevokeSettings.enabled(prefs));
         LinearLayout extra=new LinearLayout(this);extra.setOrientation(LinearLayout.VERTICAL);c.addView(extra,new LinearLayout.LayoutParams(-1,-2));
-        toggle(extra,"显示撤回提示","原生灰色提示。",AntiRevokeNoticeSettings.KEY,AntiRevokeNoticeSettings.enabled(prefs));dependent(revoke,extra,AntiRevokeSettings.KEY);
+        Switch notice=toggle(extra,"显示撤回提示","原生灰色提示。",AntiRevokeNoticeSettings.KEY,AntiRevokeNoticeSettings.enabled(prefs));
+        LinearLayout noticeOptions=new LinearLayout(this);noticeOptions.setOrientation(LinearLayout.VERTICAL);
+        extra.addView(noticeOptions,new LinearLayout.LayoutParams(-1,-2));
+        String custom=AntiRevokeNoticeSettings.customText(prefs);
+        action(noticeOptions,"撤回提示内容",(custom.isEmpty()?"默认 · ":"自定义 · ")+AntiRevokeNoticeSettings.text(prefs),this::editRecallNotice);
+        dependent(notice,noticeOptions,AntiRevokeNoticeSettings.KEY);
+        dependent(revoke,extra,AntiRevokeSettings.KEY);
+    }
+    private void editRecallNotice(){
+        LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(24),dp(8),dp(24),dp(4));
+        TextView explanation=makeText("默认提示："+AntiRevokeNoticeText.DEFAULT+"\n最多120个字符；留空恢复默认。重启微信后生效。",13,SUBTLE,Typeface.NORMAL);
+        content.addView(explanation,new LinearLayout.LayoutParams(-1,-2));
+        android.widget.EditText input=new android.widget.EditText(this);
+        input.setTextColor(INK);input.setHintTextColor(SUBTLE);input.setHint("输入自定义提示");
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        input.setSingleLine(true);
+        input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(2*AntiRevokeNoticeText.MAX_CODE_POINTS)});
+        input.setText(AntiRevokeNoticeSettings.customText(prefs));input.setSelection(input.length());
+        content.addView(input,new LinearLayout.LayoutParams(-1,-2));
+        TextView preview=makeText(AntiRevokeNoticeText.resolve(input.getText().toString()),13,SUBTLE,Typeface.NORMAL);
+        preview.setGravity(Gravity.CENTER);preview.setPadding(dp(8),dp(12),dp(8),dp(12));
+        content.addView(preview,new LinearLayout.LayoutParams(-1,-2));
+        input.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){preview.setText(AntiRevokeNoticeText.resolve(s.toString()));}
+            public void afterTextChanged(android.text.Editable s){}
+        });
+        new AlertDialog.Builder(this).setTitle("撤回提示内容").setView(content)
+            .setNegativeButton("取消",null)
+            .setNeutralButton("恢复默认",(dialog,which)->saveRecallNotice(""))
+            .setPositiveButton("保存",(dialog,which)->saveRecallNotice(input.getText().toString())).show();
+    }
+    private void saveRecallNotice(String raw){
+        String custom=AntiRevokeNoticeText.normalize(raw);
+        prefs.edit().putString(AntiRevokeNoticeSettings.KEY_CUSTOM_TEXT,custom).apply();
+        boolean synced=sync();
+        android.util.Log.i("ZilinVchat","ANTI_REVOKE_NOTICE_SETTINGS mode="+(custom.isEmpty()?"default":"custom")+" synced="+synced);
+        Toast.makeText(this,synced?"已保存，重启微信后生效":"已保存在本机，等待框架同步",Toast.LENGTH_SHORT).show();
+        showPage(3);
     }
     private void exportSettings(){toggle(section("导出设置"),"启用聊天记录导出","好友及群聊信息页导出 TXT，可筛选时间及消息范围，保存至 Download。",ChatExportHook.KEY,ChatExportHook.enabled(prefs));}
     private void external(String uri){try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(uri)));}catch(Exception e){Toast.makeText(this,"无法打开链接",Toast.LENGTH_SHORT).show();}}
     private void about(){
-        LinearLayout info=section("应用信息");labels(row(info),"当前版本","3.0.0");
-        action(info,"适配版本","Play 8.0.79 / 8.0.80；国内 8.0.80（识别中）",this::compatibilityDialog);
+        LinearLayout info=section("应用信息");labels(row(info),"当前版本","3.1.0");
+        action(info,"兼容性诊断","查看本空间微信构建及最近运行报告",this::compatibilityDialog);
+        labels(row(info),"适配版本","Play 8.0.79 / 8.0.80；国内 8.0.80（指定构建）");
         action(info,"开源协议","MIT",()->external("https://github.com/zilinhero/ZilinVchat/blob/main/LICENSE"));
         action(info,"GitHub","项目主页",()->external("https://github.com/zilinhero/ZilinVchat"));
         action(info,"Telegram","交流社区",()->external("https://t.me/zilinvchat"));

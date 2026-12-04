@@ -8,7 +8,6 @@ import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Rect;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -86,7 +85,7 @@ final class ReadAllAction {
     }
 
     static void onLauncherResumed(Activity activity, int scalePercent, int alphaPercent,
-                                  int rightDp, int bottomDp) {
+                                  int rightDp, int bottomDp, ReadAllAppearance appearance) {
         if (activity == null || !activity.getClass().getName().contains("LauncherUI") || !attached.add(activity)) return;
         if (activity.getWindow() == null || !(activity.getWindow().getDecorView() instanceof FrameLayout)) return;
         FrameLayout decor = (FrameLayout) activity.getWindow().getDecorView();
@@ -97,10 +96,10 @@ final class ReadAllAction {
         button.setSingleLine(true);
         button.setGravity(Gravity.CENTER);
         button.setPadding(dp(activity, 8), 0, dp(activity, 8), 0);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xE600A86B);
-        bg.setCornerRadius(dp(activity, 19));
-        button.setBackground(bg);
+        final boolean night=(activity.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        final int buttonWidth=dp(activity,appearance.widthDp()),buttonHeight=dp(activity,appearance.heightDp());
+        AppearanceEngine.applyReadAll(button,appearance,night);
+        Log.i(TAG,"APPEARANCE_APPLIED target=read_all preset="+appearance.preset+" radiusDp="+appearance.radius+" backgroundPercent="+appearance.opacity+" strokeDp="+appearance.stroke+" elevationDp="+appearance.elevation+" content="+appearance.content+" blurDp="+appearance.blur+" night="+night);
         final int safeScale = ReadAllSettings.clamp(scalePercent,
                 ReadAllSettings.MIN_SCALE_PERCENT, ReadAllSettings.MAX_SCALE_PERCENT);
         final int safeAlpha = ReadAllSettings.clamp(alphaPercent,
@@ -113,7 +112,7 @@ final class ReadAllAction {
         button.setScaleX(safeScale / 100f);
         button.setScaleY(safeScale / 100f);
         button.setContentDescription("一键标记所有会话已读");
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(activity, 88), dp(activity, 34), Gravity.BOTTOM | Gravity.END);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(buttonWidth, buttonHeight, Gravity.BOTTOM | Gravity.END);
         lp.bottomMargin = dp(activity, safeBottom);
         lp.rightMargin = dp(activity, safeRight);
         button.setVisibility(View.GONE);
@@ -127,6 +126,7 @@ final class ReadAllAction {
             boolean observedHost;
             @Override public void run() {
                 if (activity.isDestroyed() || !decor.isAttachedToWindow()) {
+                    if(button.getBackground() instanceof LiveBlurBackground)((LiveBlurBackground)button.getBackground()).dispose();
                     attached.remove(activity);
                     return;
                 }
@@ -134,9 +134,9 @@ final class ReadAllAction {
                 // and when the display rotates, keeping the scaled button on screen.
                 FrameLayout.LayoutParams current = (FrameLayout.LayoutParams) button.getLayoutParams();
                 int intendedRight = ReadAllButtonPlacement.clampMarginPx(
-                        dp(activity, safeRight), decor.getWidth(), dp(activity, 88), safeScale);
+                        dp(activity, safeRight), decor.getWidth(), buttonWidth, safeScale);
                 int intendedBottom = ReadAllButtonPlacement.clampMarginPx(
-                        dp(activity, safeBottom), decor.getHeight(), dp(activity, 34), safeScale);
+                        dp(activity, safeBottom), decor.getHeight(), buttonHeight, safeScale);
                 if (current.rightMargin != intendedRight || current.bottomMargin != intendedBottom) {
                     current.rightMargin = intendedRight;
                     current.bottomMargin = intendedBottom;

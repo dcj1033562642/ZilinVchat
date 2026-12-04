@@ -16,6 +16,8 @@ labels: bug
 
 **Expected / actual result:**
 
+**Compatibility report (About → Compatibility diagnostics, remove private details):**
+
 **Sanitized logs (optional):**
 
 > Never post messages, WXIDs, contacts, unredacted screenshots, chat databases, voice files or private filesystem paths.
