@@ -33,7 +33,7 @@ public final class MainActivity extends Activity {
     private ScrollView scroll;
     private TextView connection, compatCard;
     private Button retry;
-    private Switch launcherIconSwitch;
+    private Switch launcherIconSwitch, usageStatsSwitch;
     private int page = -1;
     private String compatTitle = "正在识别本空间微信版本…";
     private String compatSummary = "";
@@ -63,6 +63,8 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (launcherIconSwitch != null) bindLauncherIconSwitch(launcherIconSwitch);
+        if (usageStatsSwitch != null) bindUsageStatsSwitch(usageStatsSwitch);
+        try { UsageStatsReporter.request(this, false); } catch (RuntimeException ignored) { }
         identifyWeChat();
     }
     @Override protected void onSaveInstanceState(Bundle out) {
@@ -88,7 +90,7 @@ public final class MainActivity extends Activity {
 
     private void showPage(int next) {
         page = next;
-        connection = null; retry = null; compatCard = null; launcherIconSwitch = null;
+        connection = null; retry = null; compatCard = null; launcherIconSwitch = null; usageStatsSwitch = null;
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BACKGROUND);
@@ -146,8 +148,8 @@ public final class MainActivity extends Activity {
                 boolean cn = a == WeChatCompatibility.Adapter.CN_8080;
                 known = a != WeChatCompatibility.Adapter.UNKNOWN;
                 title = "微信 " + pi.versionName + " (" + pi.getLongVersionCode() + ")";
-                summary = cn ? "已匹配国内版 8.0.80" : known ? "已匹配适配版本" : "尚未适配，增强功能已暂停";
-                details = "本空间" + title + "\n适配器：" + a.name() + "\n" + (cn ? "国内版 3220 指纹已匹配；已开放对应的界面、媒体、聊天增强、导出及重要会话功能。实际 Hook 状态以运行日志为准。" : known
+                summary = cn ? "已匹配国内 / 官网版 8.0.80" : known ? "已匹配适配版本" : "尚未适配，增强功能已暂停";
+                details = "本空间" + title + "\n适配器：" + a.name() + "\n" + (cn ? "国内 / 官网版 3220 指纹已匹配；已开放对应的界面、媒体、聊天增强、导出及重要会话功能。实际 Hook 状态以运行日志为准。" : known
                     ? (a.legacyHooksAllowed ? "已匹配 8.0.79；最终真机回归待完成。" : "已匹配 8.0.80；实际 Hook 状态以运行日志为准。")
                     : "未知构建：增强 Hook 暂停，原有设置保留。") + "\n\n构建指纹：\n" + fp;
             } catch (Throwable t) {
@@ -171,7 +173,7 @@ public final class MainActivity extends Activity {
     }
     private void home() {
         base.addView(makeText("ZilinVchat",28,INK,Typeface.BOLD));
-        TextView motto=makeText("Make WeChat Yours. · v3.1.1",13,SUBTLE,Typeface.NORMAL);
+        TextView motto=makeText("Make WeChat Yours. · v" + RuntimeDiagnostics.VERSION,13,SUBTLE,Typeface.NORMAL);
         motto.setPadding(0,dp(2),0,dp(14)); base.addView(motto);
         LinearLayout status = group(base);
         compatCard = makeText(compatTitle,15,INK,Typeface.NORMAL);
@@ -311,20 +313,21 @@ public final class MainActivity extends Activity {
     private void exportSettings(){toggle(section("导出设置"),"启用聊天记录导出","好友及群聊信息页导出 TXT，可筛选时间及消息范围，保存至 Download。",ChatExportHook.KEY,ChatExportHook.enabled(prefs));}
     private void external(String uri){try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(uri)));}catch(Exception e){Toast.makeText(this,"无法打开链接",Toast.LENGTH_SHORT).show();}}
     private void about(){
-        LinearLayout info=section("应用信息");labels(row(info),"当前版本","3.1.1");
+        LinearLayout info=section("应用信息");labels(row(info),"当前版本",RuntimeDiagnostics.VERSION);
         action(info,"兼容性诊断","查看本空间微信构建及最近运行报告",this::compatibilityDialog);
-        labels(row(info),"适配版本","Play 8.0.79 / 8.0.80；国内 8.0.80（指定构建）");
+        labels(row(info),"适配版本","Play 8.0.79 / 8.0.80；国内 / 官网 8.0.80（指定构建）");
         action(info,"开源协议","MIT",()->external("https://github.com/zilinhero/ZilinVchat/blob/main/LICENSE"));
         action(info,"GitHub","项目主页",()->external("https://github.com/zilinhero/ZilinVchat"));
         action(info,"Telegram","交流社区",()->external("https://t.me/zilinvchat"));
         action(info,"QQ群","186569587 · 点击复制",this::copyQqGroup);
         addLauncherIconSetting(section("应用设置"));
+        //addUsageStatsSetting(section("隐私与统计"));
         addConnection();
         addSupport(base);
     }
     private void addLauncherIconSetting(LinearLayout parent) {
         LinearLayout r = row(parent);
-        labels(r, "隐藏桌面图标", "实时生效；隐藏后可从 Vector/LSPosed 打开设置恢复。");
+        labels(r, "隐藏桌面图标", "实时生效；隐藏后可从 Vector/LSPosed 打开设置恢复。部分 Android 系统可能仍保留一个指向系统应用详情页面的图标。");
         Switch s = new Switch(this);
         s.setContentDescription("隐藏桌面图标");
         s.setThumbTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
@@ -354,6 +357,31 @@ public final class MainActivity extends Activity {
                 Toast.makeText(this, "桌面图标设置失败，请重试", Toast.LENGTH_SHORT).show();
             }
             bindLauncherIconSwitch(s);
+        });
+    }
+
+    private void addUsageStatsSetting(LinearLayout parent) {
+        LinearLayout r = row(parent);
+        labels(r, "参与使用统计", "帮助开发者持续改进 ZilinVchat。仅统计随机安装标识及版本信息。默认开启，随时关闭，不影响任何功能。");
+        Switch s = new Switch(this);
+        s.setContentDescription("参与使用统计");
+        s.setThumbTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                new int[]{ACCENT, night ? 0xffa9b2af : 0xffeeeeee}));
+        r.addView(s);
+        r.setOnClickListener(v -> { if (s.isEnabled()) s.setChecked(!s.isChecked()); });
+        usageStatsSwitch = s;
+        bindUsageStatsSwitch(s);
+    }
+
+    private void bindUsageStatsSwitch(Switch s) {
+        s.setOnCheckedChangeListener(null);
+        s.setChecked(UsageStatsSettings.read(this).enabled);
+        s.setOnCheckedChangeListener((button, enabled) -> {
+            if (!UsageStatsSettings.setEnabled(this, enabled)) {
+                Toast.makeText(this, "统计设置保存失败，请重试", Toast.LENGTH_SHORT).show();
+            }
+            try { UsageStatsReporter.consentChanged(this); } catch (RuntimeException ignored) { }
+            bindUsageStatsSwitch(s);
         });
     }
 

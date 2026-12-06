@@ -16,9 +16,6 @@ import android.view.ViewTreeObserver;
 import android.widget.TextView;
 import android.widget.ListView;
 import android.widget.PopupWindow;
-import android.widget.LinearLayout;
-import android.widget.Toast;
-import android.view.Gravity;
 
 import java.lang.reflect.Method;
 import java.util.Collections;
@@ -54,6 +51,25 @@ public final class ZilinModule extends XposedModule {
     private final Set<View> observed = Collections.newSetFromMap(new WeakHashMap<>());
     private SharedPreferences remotePreferences;
     private RuntimeDiagnostics diagnostics;
+    private boolean statsLifecycleInstalled;
+
+    /** Separate low-risk lifecycle observation, including unvalidated builds. No business hook changes. */
+    private void prepareUsageStats() {
+        try {
+            if (statsLifecycleInstalled || !WECHAT.equals(android.app.Application.getProcessName())) return;
+            Method lifecycle = Instrumentation.class.getDeclaredMethod("callActivityOnResume", Activity.class);
+            hook(lifecycle).intercept(chain -> {
+                Object result = chain.proceed();
+                try {
+                    Activity a = (Activity) chain.getArg(0);
+                    if (a != null && !a.isFinishing() && WECHAT.equals(a.getPackageName())) UsageStatsForeground.resumed(a);
+                } catch (Throwable ignored) { }
+                return result;
+            });
+            statsLifecycleInstalled = true;
+            Log.i(TAG, "USAGE_STATS_LIFECYCLE installed");
+        } catch (Throwable t) { Log.w(TAG, "USAGE_STATS_LIFECYCLE_FAILED kind=" + t.getClass().getSimpleName()); }
+    }
 
     // Diagnostics are isolated from routing and never prevent the original callback.
     private void prepareDiagnostics() {
@@ -112,6 +128,7 @@ public final class ZilinModule extends XposedModule {
     @Override public void onPackageReady(PackageReadyParam param) {
         try {
             if (!WECHAT.equals(param.getPackageName())) return;
+            prepareUsageStats();
             prepareDiagnostics();
             android.content.pm.ApplicationInfo host = param.getApplicationInfo();
             String fingerprint;
@@ -1999,7 +2016,7 @@ public final class ZilinModule extends XposedModule {
     // WeChat 8.0.79 production voice flow: user selection, native picker,
     // genuine xm.y0 recording and a one-shot SILK replacement at nk0.x#E.
     private static long lastLongPress;
-    private static final String VOICE_MENU_TAG = "zilin_voice_forward_demo";
+    private final ThreadLocal<Boolean> voicePopupShowing = new ThreadLocal<>();
     private final java.util.Set<String> audioPathsHooked = new java.util.HashSet<>();
     private final ThreadLocal<Object> playbackMessage = new ThreadLocal<>();
 
@@ -2169,65 +2186,32 @@ public final class ZilinModule extends XposedModule {
         try {
             Method m = PopupWindow.class.getDeclaredMethod(name, args);
             hook(m).intercept(chain -> {
-                Object result = chain.proceed();
+                // Public PopupWindow overloads may delegate to each other. Decorate once.
+                if (Boolean.TRUE.equals(voicePopupShowing.get())) return chain.proceed();
+                voicePopupShowing.set(true);
                 try {
-                    if (SystemClock.uptimeMillis() - lastLongPress < 3000) {
-                        PopupWindow popup = (PopupWindow)chain.getThisObject();
+                    PopupWindow popup = (PopupWindow)chain.getThisObject();
+                    Object selected = null;
+                    try {
+                        if (lastLongPress > 0 && SystemClock.uptimeMillis() - lastLongPress < 3000L)
+                            selected = VoiceMessageProbe.selectedVoiceMessage();
                         View root = popup.getContentView();
-                        if (root != null && VoiceCompatibility.current().popupRoot().equals(root.getClass().getName()))
-                            root.postDelayed(() -> injectVoiceForwardMenu(root, popup), 180L);
-                    }
-                } catch (Throwable ignored) { }
-                return result;
+                        if (VoiceForwardMenu.matches(root))
+                            VoiceForwardMenu.prepare(root,popup,selected,"before_show");
+                    } catch (Throwable ignored) { }
+                    Object result = chain.proceed();
+                    try {
+                        // Synchronous fallback, still before the UI thread draws the popup.
+                        View root = popup.getContentView();
+                        if (VoiceForwardMenu.matches(root)) {
+                            if (!VoiceForwardMenu.prepare(root,popup,selected,"after_show_sync") && selected != null)
+                                VoiceForwardMenu.beforeFirstDraw(root,popup,selected);
+                        }
+                    } catch (Throwable t) { Log.w(TAG,"VOICE_FORWARD_MENU_TIMING_FAILED kind="+t.getClass().getSimpleName()); }
+                    return result;
+                } finally { voicePopupShowing.remove(); }
             });
         } catch (Throwable t) { Log.w(TAG, "VOICE_POPUP_HOOK_SKIPPED " + t.getClass().getSimpleName()); }
-    }
-
-    /** Reuse the verified WeChat voice popup structure and its native click event. */
-    private static void injectVoiceForwardMenu(View root, PopupWindow popup) {
-        try {
-            if (!VoiceCompatibility.current().popupRoot().equals(root.getClass().getName())) return;
-            // The selected item has already been verified as an authentic voice
-            // message. Outgoing voice popups can differ in their playback and
-            // transcription menu labels, so require only the stable 收藏 anchor.
-            if (VoiceMessageProbe.selectedVoiceMessage() == null) return;
-            TextView favorite = findExactLabel(root, "收藏", new int[]{0});
-            if (favorite == null) return;
-            ViewGroup row = findClickableAncestor(favorite, 4);
-            if (row == null || !(row.getParent() instanceof LinearLayout)) return;
-            LinearLayout group = (LinearLayout) row.getParent();
-            for (int i=0; i<group.getChildCount(); i++)
-                if (VOICE_MENU_TAG.equals(group.getChildAt(i).getTag())) return;
-            LinearLayout item = new LinearLayout(root.getContext());
-            item.setTag(VOICE_MENU_TAG);
-            item.setOrientation(LinearLayout.VERTICAL);
-            item.setGravity(Gravity.CENTER);
-            item.setClickable(true);
-            item.setEnabled(true);
-            item.setFocusable(true);
-            item.setContentDescription("转发语音");
-            ViewGroup.LayoutParams original = row.getLayoutParams();
-            LinearLayout.LayoutParams params = original instanceof LinearLayout.LayoutParams
-                    ? new LinearLayout.LayoutParams((LinearLayout.LayoutParams)original)
-                    : new LinearLayout.LayoutParams(dp(root, 65), ViewGroup.LayoutParams.WRAP_CONTENT);
-            TextView title = new TextView(root.getContext());
-            title.setText("转发");
-            title.setTextColor(favorite.getCurrentTextColor());
-            title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, favorite.getTextSize());
-            title.setGravity(Gravity.CENTER);
-            title.setPadding(dp(root, 7),dp(root, 13),dp(root, 7),dp(root, 13));
-            item.addView(title, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT));
-            item.setOnClickListener(v -> {
-                try { popup.dismiss(); } catch (Throwable ignored) { }
-                try { VoiceRelayNativeForward.openSelected(root); }
-                catch (Throwable t) {
-                    Log.w(TAG, "VOICE_FORWARD_MENU_FAILED " + t.getClass().getSimpleName());
-                    Toast.makeText(root.getContext(), "转发准备失败，请重新打开菜单", Toast.LENGTH_SHORT).show();
-                }
-            });
-            group.addView(item,group.indexOfChild(row)+1,params);
-        } catch (Throwable t) { Log.w(TAG, "VOICE_FORWARD_MENU_INJECTION_FAILED " + t.getClass().getSimpleName()); }
     }
 
     private static Object getDeclaredFieldSafe(Object owner, String fieldName) {
@@ -2243,27 +2227,4 @@ public final class ZilinModule extends XposedModule {
         return null;
     }
 
-    private static int dp(View view, float amount) {
-        return (int)(view.getResources().getDisplayMetrics().density*amount+0.5f);
-    }
-    private static ViewGroup findClickableAncestor(View view, int maxDepth) {
-        for (int i=0; i<maxDepth && view!=null; i++) {
-            if (view.isClickable() && view instanceof ViewGroup) return (ViewGroup)view;
-            ViewParent parent = view.getParent();
-            view = parent instanceof View ? (View)parent : null;
-        }
-        return null;
-    }
-    private static TextView findExactLabel(View view, String label, int[] visited) {
-        if (view == null || visited[0]++ >= 110) return null;
-        if (view instanceof TextView && label.contentEquals(((TextView)view).getText())) return (TextView)view;
-        if (view instanceof ViewGroup) {
-            ViewGroup group=(ViewGroup)view;
-            for (int i=0; i<group.getChildCount(); i++) {
-                TextView found=findExactLabel(group.getChildAt(i),label,visited);
-                if (found!=null) return found;
-            }
-        }
-        return null;
-    }
 }
